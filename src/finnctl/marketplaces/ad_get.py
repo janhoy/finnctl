@@ -2,12 +2,15 @@
 Fetches full ad data from finn.no for caching.
 
 Source: the edit page at /recommerce/create/<finn_id> embeds the complete
-ad payload (in API-ready format) as a JSON script tag. This is the same
-format accepted by the PUT /recommerce/create/api/item/<id> endpoint.
+ad payload (in API-ready format): today as base64-encoded JSON in the
+``data-config`` attribute of the form's root element, earlier as a JSON script
+tag. The payload is the format accepted by PUT /recommerce/create/api/item/<id>.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 
@@ -15,6 +18,38 @@ from ..auth import Session, check_authenticated, check_finn_id
 from ..client import FinnClient
 
 EDIT_BASE = "/recommerce/create"
+
+
+def fetch_edit_config(finn: FinnClient, session: Session, finn_id: str) -> dict:
+    """
+    The edit page's full config: ``item`` (data, model name, etag, violations),
+    ``itemState`` (e.g. "draft"), and ``model``, the form: every field with its
+    label, the categories it applies to and its options.
+
+    Raises ValueError if the page has no config (not your ad, or not editable).
+    """
+    finn_id = check_finn_id(finn_id)
+    resp = finn._http.get(f"{EDIT_BASE}/{finn_id}", headers=session.auth_header())
+    check_authenticated(resp)
+    resp.raise_for_status()
+    config = _data_config(resp.text)
+    if config is None or not isinstance(config.get("item"), dict):
+        raise ValueError(
+            f"Could not read the edit page of {finn_id}. "
+            "The ad may not belong to you, or may not be editable."
+        )
+    return config
+
+
+def _data_config(html: str) -> dict | None:
+    m = re.search(r"""data-config=(['"])([A-Za-z0-9+/=]+)\1""", html)
+    if not m:
+        return None
+    try:
+        config = json.loads(base64.b64decode(m.group(2)))
+    except (binascii.Error, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
 
 
 def fetch_ad_payload(finn: FinnClient, session: Session, finn_id: str) -> dict:
@@ -38,6 +73,9 @@ def fetch_ad_payload(finn: FinnClient, session: Session, finn_id: str) -> dict:
 
 def _extract_payload(html: str, finn_id: str) -> dict:
     """Find and parse the embedded JSON ad payload in the edit page HTML."""
+    config = _data_config(html)
+    if config and isinstance(config.get("item"), dict) and "data" in config["item"]:
+        return {**config["item"], "state": config.get("itemState")}
     scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.DOTALL)
     for script in scripts:
         s = script.strip()

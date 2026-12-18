@@ -203,6 +203,50 @@ print(result.action, result.paused, result.edit_url)   # "reuploaded" True https
 
 In every case the ad ends as a draft, and the user publishes it from `edit_url`.
 
+#### Create a new Torget ad
+
+`create_draft_ad()` creates a new, unpublished Torget draft with images, and returns a `DraftResult` (`finn_id`, `edit_url`, `title`, `category`, `images`, `violations`):
+
+```python
+from finnctl import create_draft_ad
+
+with FinnClient() as finn:
+    draft = create_draft_ad(
+        finn, session,
+        title="Barnesykkel 20 tommer",
+        description="Lite brukt. Nye dekk i fjor.",
+        category="Barnesykkel",                # label, path or numeric id
+        price=800,
+        condition="good",                      # new, like-new, good, used, needs-repair
+        attributes={"childrens_bike_wheel_size": "20\""},  # the category's own fields
+        image_paths=["~/Bilder/sykkel1.jpg", "~/Bilder/sykkel2.jpg"],
+        progress=print,
+    )
+print(draft.edit_url, draft.violations)
+```
+
+- The category and its fields come from finn.no's own form, read from the new draft's edit page. Attributes take an option's label or value, and a wrong field or option raises `ValueError` listing the valid ones.
+- Nothing is uploaded until the title, description and fields have been saved, so a refusal costs no uploads. Images are uploaded in order; the first is the main picture.
+- It never publishes. The user opens `edit_url` to choose shipping and publish.
+- `finn_id=` fills in an existing draft instead of creating one, for example to retry. It refuses an ad that isn't a draft.
+- `fetch_edit_config(finn, session, finn_id)` returns the edit page's whole config, including `model`, the form with every category and field.
+
+#### Images of your ads
+
+```python
+from finnctl import edit_ad_images, list_ad_images
+
+with FinnClient() as finn:
+    imgs = list_ad_images(finn, session, "123456789")      # AdImages: state, images (position, uri, url, …)
+    edit_ad_images(finn, session, "123456789",
+                   add=["~/Bilder/ny.jpg"],                 # becomes position len(images) + 1
+                   remove=[9], order=[len(imgs.images) + 1], live=True)
+```
+
+`order` lists positions to put first; the rest keep their order. `remove` and `order` refer to the current images followed by the added ones. Bad positions or files raise `ValueError` / `FileNotFoundError` before anything is uploaded.
+
+The ad's state decides how it is saved. A draft (`state == "draft"`, which includes expired ads) is saved with `commit: false`, and nothing is published. A published ad (`state == "edit"`) can only be changed the way finn.no's editor does it, with `commit: true` ("Lagre endringer"), which changes the live ad at once. So it needs `live=True`, is checked with finn.no's validate endpoint before any upload, and a refused change raises `ValueError`.
+
 ### Errors and logging
 
 | Exception | When |
@@ -281,8 +325,14 @@ These endpoints need the session cookie:
 | Identity (login id, email) | `GET /frontpage-layout-v2/podium-resource/header/api` |
 | List your ads | `GET /my-items/api/summary?limit=50&offset=…&facet=ACTIVE` (paged) |
 | One ad's state | `GET /my-items/api/single?adId=…` |
-| Editable ad payload | The JSON embedded in the editor page, `GET /recommerce/create/<id>` |
+| Editable ad payload | Base64 JSON in the `data-config` attribute of the editor page, `GET /recommerce/create/<id>`: the ad (`item`), its state and the form `model` |
 | Update an ad | `PUT /recommerce/create/api/item/<id>` with the payload and an `E-Tag` header |
+| New Torget draft | `POST /create-item/start/podium-resource/ad-insertion-frontpage-private-podlet/api/create` with `adType=recommerce`; the redirect names the new finn ID |
+| Upload an image | `POST /recommerce/create/api/image/<id>?type=…&size=…`, multipart field `image`; answers with the image's path, width and height |
+| Save a draft | `PUT /recommerce/create/api/item/<id>` with `{"commit": false, "data": …, "itemState": "draft"}`. Numeric option values must be numbers; `commit: true` would publish. A 409 answer means saved, with `violations` listing what is missing. |
+| Save a published ad | The same `PUT` with `commit: true`: the editor never saves a published ad (`itemState` `edit`) without committing. A 409 answer means refused. |
+| Validate | `PUT /recommerce/create/api/item/<id>/validate` with the bare `data`; answers with `violations` and saves nothing |
+| Delete an ad | `DELETE /my-items/api/action/items/<id>` with the `CSRF-Token` |
 | Pause an ad | `PUT /my-items/api/action/items/<id>/pause` with a `CSRF-Token` read from `window.MYADS_STATE` on `/my-items` |
 
 ### Other services

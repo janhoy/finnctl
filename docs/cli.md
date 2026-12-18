@@ -16,6 +16,8 @@ uv sync --extra cli && uv run finnctl --help
 | [`ad`](#ad) | Full details of any public ad |
 | [`login` / `logout` / `whoami`](#login) | Manage your finn.no session |
 | [`ads …`](#your-own-ads) | List, download, pause, update and republish your own ads |
+| [`torget ads create`](#create-a-torget-ad) | Create a new Torget ad as an unpublished draft, with images |
+| [`torget ads images`](#images-of-your-torget-ads) | List, add, remove and reorder the images of your Torget ads |
 
 ## Output formats
 
@@ -207,6 +209,48 @@ finnctl ads republish staver --price 300  # re-list with a new price
 
 - **Expired:** no upload is needed. Open the printed edit URL and publish. With `--price`, the ad is re-uploaded with the new price.
 - **Active:** the ad is paused, downloaded to the cache, and re-uploaded as a draft. The description gets a trailing `.` so finn.no's duplicate detection doesn't block it. Open the edit URL to publish.
+
+### Create a Torget ad
+
+`torget ads create` makes a new Torget ad as a **draft**, with images. Nothing is published: open the printed edit URL to check the ad, choose shipping, and publish.
+
+```sh
+finnctl torget ads create \
+    --title "iPhone 15 Pro 128 GB naturlig titan" \
+    --category Mobiltelefoner --price 5300 --condition good \
+    -a mobile_brand=Apple -a "mobile_model=iPhone 15" -a "mobile_memory_size=128 GB" \
+    --description-file annonse.txt \
+    -i eske.jpg -i bakside.jpg -i forside.jpg
+```
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--title` | `-t` | Headline (required) |
+| `--category` | `-c` | Category label (`Mobiltelefoner`), path (`Telefoner og tilbehør > Mobiltelefoner`) or id (required). An unknown or ambiguous name lists the close matches. |
+| `--description` / `--description-file` | `-d` / `-f` | The ad text, or a file with it (`-` reads stdin) |
+| `--price` | `-p` | Price in NOK; required for a sale |
+| `--condition` | | `new`, `like-new`, `good` (Pent brukt), `used` (Godt brukt), `needs-repair` |
+| `--type` | | `sale` (default), `free` (Gis bort) or `wanted` (Ønskes kjøpt) |
+| `--attr` | `-a` | The category's own fields as `name=value`, e.g. `mobile_brand=Apple`. A wrong name or value lists the valid ones. Repeat for several. |
+| `--image` | `-i` | Image file (jpg, png, heic, webp). Repeat for several; the first is the main picture. |
+| `--draft` | | Fill in an existing draft instead of creating a new one, e.g. to retry |
+| `--json` | | Print the result as JSON |
+
+Everything is checked, and the text saved, before any image is uploaded.
+
+### Images of your Torget ads
+
+`torget ads images` lists an ad's images, or adds, removes and reorders them in one save. Positions start at 1; image 1 is the main picture. Added images get the next positions after the current ones, so `--remove` and `--order` can refer to them.
+
+```sh
+finnctl torget ads images 123456789                          # list, with positions
+finnctl torget ads images 123456789 --order 3                # make image 3 the main picture
+finnctl torget ads images 123456789 --order 4,1              # 4 first, then 1, then the rest
+finnctl torget ads images 123456789 --remove 9,11            # delete images 9 and 11
+finnctl torget ads images 123456789 --add ny.jpg --order 12  # add one and put it first
+```
+
+A draft, which includes an expired ad, is saved without publishing. A **published** ad needs `--live`, because finn.no's editor can only change a published ad by saving the change to it ("Lagre endringer"): the change is visible at once. Without `--live` the command refuses and changes nothing.
 
 ### The cache
 

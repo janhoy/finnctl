@@ -18,6 +18,7 @@ from ..marketplaces.torget import (
     TRADE_TYPE_FILTER,
     TorgetClient,
 )
+from . import torget_ads
 
 app = typer.Typer(help="finn.no Torget — second-hand general marketplace.")
 console = Console()
@@ -35,6 +36,10 @@ def torget_ads_list(
     """List egne annonser på Torget."""
     from .ads import ads_list
     ads_list(marketplace="torget", state=state)
+
+
+_ads_app.command("create")(torget_ads.create)
+_ads_app.command("images")(torget_ads.images)
 
 SORT_HELP = (
     "Sort order. Options: newest (default), oldest, relevance, "
