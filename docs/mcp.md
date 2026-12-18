@@ -1,0 +1,149 @@
+# finnctl MCP server
+
+`finnctl-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server. It lets AI agents search finn.no, read ads, and manage your own ads. It uses the same [Python library](core.md) as the [CLI](cli.md).
+
+It runs over stdio only: your MCP client starts it as a subprocess on your machine. There is no network listener.
+
+## Setup
+
+The server needs the `mcp` extra. Pick one way to run it:
+
+| Source | Command |
+|--------|---------|
+| GitHub (no install) | `uvx --from 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl' finnctl-mcp` |
+| Installed tool | `uv tool install 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl'`, then `finnctl-mcp` |
+| Local checkout | `uv run --directory /path/to/finnctl --extra mcp finnctl-mcp` |
+
+### Claude Code
+
+```sh
+claude mcp add finnctl -- uvx --from 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl' finnctl-mcp
+
+# from a checkout, with write tools enabled:
+claude mcp add finnctl -- uv run --directory /path/to/finnctl --extra mcp finnctl-mcp --allow-write
+```
+
+Add `--scope user` to make it available in every project. Check with `claude mcp list`, or `/mcp` inside a session.
+
+### Claude Desktop
+
+Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "finnctl": {
+      "command": "uvx",
+      "args": ["--from", "finnctl[mcp] @ git+https://github.com/janhoy/finnctl", "finnctl-mcp"]
+    }
+  }
+}
+```
+
+If Claude Desktop can't find `uvx`, use its full path (`which uvx`).
+
+### Other clients
+
+Any MCP client that can launch a stdio server works. Give it the command and arguments from the table above.
+
+### Trying it out
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) lets you browse the tools, see their schemas, and call them by hand:
+
+```sh
+npx @modelcontextprotocol/inspector uv run --directory /path/to/finnctl --extra mcp finnctl-mcp
+```
+
+## Options
+
+| Flag | Env var | Default | Description |
+|------|---------|---------|-------------|
+| `--allow-write` | `FINNCTL_MCP_ALLOW_WRITE=1` | off | Register the tools that change your ads on finn.no |
+| `--log-level` | `FINNCTL_MCP_LOG_LEVEL` | `WARNING` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. Logs go to stderr. |
+
+## Tools
+
+### Always available
+
+| Tool | What it does | Needs login |
+|------|--------------|:-----------:|
+| `search_torget` | Search Torget (second-hand goods) by keywords, price, location and sort order | |
+| `search_homes_for_sale` | Search homes for sale by type, ownership form, bedrooms, area, price and location | |
+| `search_homes_for_rent` | Search homes for rent. The price is the monthly rent. | |
+| `get_listing` | Full details of any public ad by finnkode: description, key facts, facilities, viewings, address, coordinates and images | |
+| `session_status` | Whether a finn.no session is available, and for which user | |
+| `list_my_ads` | Your own ads, filtered by state and marketplace | ✓ |
+| `get_my_ad` | The editable content of one of your ads, as finn.no's ad editor sees it | ✓ |
+| `list_cached_ads` | Ads saved in the local cache (`~/.finnctl/cache`) | |
+| `cache_my_ad` | Download one of your ads and its images to the local cache | ✓ |
+
+All of these are marked read-only except `cache_my_ad`, which writes to the local cache but never touches finn.no.
+
+### Write tools (`--allow-write` only)
+
+| Tool | What it does |
+|------|--------------|
+| `pause_ad` | Hide one of your active ads from search results. The ad is not deleted. |
+| `push_ad` | Upload a cached ad's content back to finn.no, with an optional new price |
+| `republish_ad` | Re-list an ad so it shows up as new (see [CLI: pause and republish](cli.md#pause-and-republish)) |
+| `delete_cached_ad` | Delete an ad from the local cache |
+
+These tools are marked *destructive*, so MCP clients ask you before running them. The server's instructions also tell the agent to confirm first.
+
+`push_ad` and `republish_ad` never publish anything. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
+
+Without `--allow-write`, these tools are not registered at all, so an agent cannot call them by mistake.
+
+### Inputs and results
+
+- Filters such as sort order, property types, ownership forms and ad states are fixed choices in each tool's input schema. Agents see the valid values without guessing.
+- Locations work as in the CLI: a county name or a finn.no location code. See [CLI: locations](cli.md#locations).
+- Search tools take `page` and `limit` (at most 50 per call). Results include `total` and `last_page`, so an agent can page through.
+- Every tool returns structured content with an output schema: the library's dataclasses (`HomeSearchResult`, `Listing`, `MyAdsResult`, …) as JSON.
+- Errors come back as tool errors with a message the agent can act on. Examples: "No finn.no ad with finnkode 123", "Not logged in … ask the user to run `finnctl login`", "finn.no returned HTTP 503".
+
+## Login
+
+There is no login tool, because logging in is interactive. The server reads the session that the CLI saves (`~/.finnctl/session.json`):
+
+```sh
+finnctl login
+```
+
+The session is read on every call, so you can log in while the server is running. When a tool needs a session and there is none, or it has expired, the agent is told to ask you to run `finnctl login`.
+
+No tool ever returns the session cookie. `session_status` returns only your email and finn.no user IDs.
+
+## Example prompts
+
+Searching and comparing:
+
+> Find 3-bedroom flats for rent in Oslo under 25 000 kr a month that allow pets. Show the five with the most space per krone.
+
+The agent calls `search_homes_for_rent` with `property_types=["leilighet"]`, `bedrooms_min=3`, `price_max=25000` and `location="Oslo"`. It then calls `get_listing` on each candidate to read `key_info.animals_allowed`, the deposit and the area.
+
+> I have 5 million. Compare freehold terraced houses in Akershus with flats in Oslo: what do I get for the money?
+
+> Is anyone giving away a children's bike in Bergen? Size 20".
+
+> Summarize ad 482706095: total monthly cost (shared costs plus loan on the collective debt), what's included, and red flags in the description.
+
+Your own ads:
+
+> Which of my ads have been up longest? Suggest a lower price for each, based on similar ads on Torget right now.
+
+> Rewrite the description of my ad 123456789 to be more appealing, and show me the new text.
+
+With `--allow-write`:
+
+> Republish my expired ads with prices 10 % lower, and give me the edit links.
+
+> Pause all my active ski ads.
+
+The agent uses `list_my_ads` to find the ads, `search_torget` to check comparable prices, and then `republish_ad` or `pause_ad`. Your client asks you to approve each write call.
+
+## Troubleshooting
+
+- **The server doesn't start.** Run the command from your config in a terminal. It should sit silently, waiting for input on stdin; press Ctrl-C to exit. Errors show up on stderr.
+- **More detail.** Add `--log-level DEBUG` to see every HTTP request the server makes, on stderr.
+- **Odd or missing data.** finn.no's internal endpoints change from time to time. When a structured source fails, finnctl logs a warning and falls back to parsing HTML (see [core.md](core.md#how-finnctl-talks-to-finnno)). Please report persistent problems.

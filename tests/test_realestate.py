@@ -8,6 +8,7 @@ no request ever hits finn.no.
 import pytest
 from bs4 import BeautifulSoup
 
+from finnctl.client import StructuredDataError
 from finnctl.marketplaces.realestate import (
     HomeAd,
     RealestateClient,
@@ -161,14 +162,27 @@ def test_parse_card_without_link_returns_none():
 # ── search() param building & dedup (stubbed HTTP) ────────────────────────────
 
 class _StubFinn:
-    """Stands in for FinnClient; records the params and returns a fixed soup."""
+    """
+    Stands in for FinnClient and records the params.
 
-    def __init__(self, html: str):
+    With no ``route_data`` the structured endpoint "fails", so search() falls
+    back to parsing ``html``. That keeps the card-parsing path covered.
+    """
+
+    def __init__(self, html: str = "", route_data: dict | None = None):
         self._soup = BeautifulSoup(html, "html.parser")
+        self._route_data = route_data
         self.last_params: dict | None = None
+        self.last_path: str | None = None
+
+    def get_route_data(self, path, params=None):
+        self.last_path, self.last_params = path, params
+        if self._route_data is None:
+            raise StructuredDataError("stub: no route data")
+        return self._route_data
 
     def get_page(self, path, params=None):
-        self.last_params = params
+        self.last_path, self.last_params = path, params
         return self._soup
 
 
@@ -210,3 +224,106 @@ def test_search_location_raw_code_passthrough():
     stub = _StubFinn("<div>0 treff</div>")
     RealestateClient(stub).search(location="2.20007.20110.23007")
     assert stub.last_params["location"] == "2.20007.20110.23007"
+
+
+def test_parse_card_featured_link_id_is_not_the_finnkode():
+    """Featured cards use ids like 'Ukensbolig-<finnkode>'; the href is authoritative."""
+    html = _card("482706095").replace('id="482706095"', 'id="Ukensbolig-482706095"')
+    ad = _parse_card(BeautifulSoup(html, "html.parser").find("article"))
+    assert ad.id == "482706095"
+
+
+# ── structured route data (primary path) ──────────────────────────────────────
+
+def _doc(ad_id, **overrides):
+    """A search-service result doc shaped like finn.no's (synthetic values)."""
+    doc = {
+        "type": "realestate",
+        "id": str(ad_id),
+        "ad_id": ad_id,
+        "heading": "Lys treroms",
+        "location": "Eksempelveien 1, Oslo",
+        "canonical_url": f"https://www.finn.no/realestate/homes/ad.html?finnkode={ad_id}",
+        "image": {"url": f"https://images.finncdn.no/dynamic/default/item/{ad_id}/x"},
+        "price_suggestion": {"amount": 4_200_000, "currency_code": "NOK"},
+        "price_total": {"amount": 4_310_000, "currency_code": "NOK"},
+        "area_range": {"size_from": 71, "size_to": 71, "unit": "m²"},
+        "number_of_bedrooms": 2,
+        "owner_type_description": "Andel ",   # finn pads some values
+        "property_type_description": "Leilighet",
+    }
+    doc.update(overrides)
+    return doc
+
+
+def _route_data(docs, match_count=123, last=3):
+    return {
+        "root": {"userId": None},
+        "routes/realestate/search/search": {
+            "results": {
+                "docs": docs,
+                "metadata": {
+                    "result_size": {"match_count": match_count, "group_count": match_count},
+                    "paging": {"param": "page", "current": 1, "last": last},
+                },
+            }
+        },
+    }
+
+
+def test_search_structured_maps_docs():
+    stub = _StubFinn(route_data=_route_data([_doc(111)]))
+    result = RealestateClient(stub).search(location="Oslo", property_types=["leilighet"])
+    assert stub.last_path == "/realestate/homes/search.html"
+    assert stub.last_params["property_type"] == [3]
+    assert result.total == 123
+    assert result.last_page == 3
+    (ad,) = result.ads
+    assert ad == HomeAd(
+        id="111",
+        title="Lys treroms",
+        url="https://www.finn.no/realestate/homes/ad.html?finnkode=111",
+        price=4_200_000,
+        total_price=4_310_000,
+        location="Eksempelveien 1, Oslo",
+        area_m2=71,
+        bedrooms=2,
+        property_type="Leilighet",
+        ownership="Andel",
+        image_url="https://images.finncdn.no/dynamic/default/item/111/x",
+    )
+    assert result.to_dict()["last_page"] == 3
+
+
+def test_search_structured_project_ranges_and_missing_price():
+    project = _doc(
+        222,
+        type="realestate_project",
+        price_suggestion=None,
+        price_total=None,
+        area_range=None,
+        number_of_bedrooms=None,
+        price_range_suggestion={"amount_from": 5_640_000, "amount_to": 6_050_000},
+        price_range_total={"amount_from": 5_671_372, "amount_to": 6_081_372},
+        area={"size": 0},
+        bedrooms_range={"start": 3, "end": 4},
+    )
+    coming = _doc(333, price_suggestion={"amount": 0}, price_total={"amount": 0})
+    result = RealestateClient(_StubFinn(route_data=_route_data([project, coming]))).search()
+    p, c = result.ads
+    assert (p.price, p.total_price, p.area_m2, p.bedrooms) == (5_640_000, 5_671_372, None, 3)
+    assert (c.price, c.total_price) == (None, None)   # 0 means "not set yet"
+
+
+def test_search_structured_dedupes():
+    docs = [_doc(111), _doc(111), _doc(222)]
+    result = RealestateClient(_StubFinn(route_data=_route_data(docs))).search()
+    assert [a.id for a in result.ads] == ["111", "222"]
+
+
+def test_search_falls_back_to_html_when_route_data_lacks_results():
+    stub = _StubFinn("<div>1 treff</div>" + _card("444"), route_data={"root": {}})
+    result = RealestateClient(stub).search()
+    assert [a.id for a in result.ads] == ["444"]
+    assert result.total == 1
+    assert result.last_page is None

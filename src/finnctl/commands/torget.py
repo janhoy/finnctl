@@ -22,11 +22,11 @@ app.add_typer(_ads_app, name="ads")
 
 @_ads_app.command("list")
 def torget_ads_list(
-    plain: Annotated[bool, typer.Option("--plain", help="Enkel tekstutskrift")] = False,
+    state: Annotated[str, typer.Option("--state", "-s", help="active, all, rejected, expired, done")] = "active",
 ) -> None:
     """List egne annonser på Torget."""
     from .ads import ads_list
-    ads_list(marketplace="torget", plain=plain)
+    ads_list(marketplace="torget", state=state)
 
 SORT_HELP = (
     "Sort order. Options: newest (default), oldest, relevance, "

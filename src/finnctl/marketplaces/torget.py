@@ -1,8 +1,19 @@
-"""Torget (general marketplace) client for finn.no."""
+"""Torget (general marketplace) client for finn.no.
 
-from ..client import Coordinates, FinnClient, SearchAd, SearchResult
+Results come from finn.no's JSON search API (the one the search page itself
+calls). If that internal endpoint fails, the client falls back to the
+schema.org JSON-LD embedded in the HTML search page.
+"""
+
+import logging
+
+from ..client import Coordinates, FinnClient, SearchAd, SearchResult, StructuredDataError
+from . import search_docs
+
+log = logging.getLogger("finnctl")
 
 SEARCH_PATH = "/recommerce/forsale/search"
+SEARCH_API_PATH = "/recommerce/forsale/search/api/search/SEARCH_ID_BAP_COMMON"
 
 # Map user-friendly sort names to finn.no API values.
 # finn.no supports: PUBLISHED_DESC, PUBLISHED_ASC, RELEVANCE, CLOSEST, PRICE_DESC, PRICE_ASC
@@ -74,6 +85,22 @@ class TorgetClient:
             params["lat"] = round(coords.lat, 6)
             params["lon"] = round(coords.lon, 6)
 
+        try:
+            results = search_docs.check_results(self._finn.get_json(SEARCH_API_PATH, params=params))
+        except StructuredDataError as e:
+            log.warning("torget search: JSON API unavailable (%s); parsing HTML", e)
+            return self._search_html(params, page)
+
+        ads = [ad for ad in (_ad_from_doc(d) for d in results["docs"]) if ad is not None]
+        return SearchResult(
+            ads=ads,
+            total=search_docs.match_count(results),
+            page=page,
+            last_page=search_docs.last_page(results),
+        )
+
+    def _search_html(self, params: dict, page: int) -> SearchResult:
+        """Fallback: read results from the JSON-LD in the HTML search page."""
         soup = self._finn.get_page(SEARCH_PATH, params=params)
 
         schema_items = self._finn.extract_schema_items(soup)
@@ -110,3 +137,21 @@ class TorgetClient:
             )
 
         return SearchResult(ads=ads, total=total, page=page)
+
+
+def _ad_from_doc(doc: dict) -> SearchAd | None:
+    finnkode = search_docs.ad_id(doc)
+    if not finnkode:
+        return None
+    price = (doc.get("price") or {}).get("amount")
+    return SearchAd(
+        id=finnkode,
+        title=search_docs.text(doc, "heading") or "",
+        url=doc.get("canonical_url") or f"https://www.finn.no/recommerce/forsale/item/{finnkode}",
+        # Unlike the realestate docs, 0 here is a real price: "Gis bort" (free).
+        price=int(price) if price is not None else None,
+        currency=(doc.get("price") or {}).get("currency_code") or "NOK",
+        location=search_docs.text(doc, "location"),
+        image_url=search_docs.image_url(doc),
+        trade_type=search_docs.text(doc, "trade_type"),
+    )

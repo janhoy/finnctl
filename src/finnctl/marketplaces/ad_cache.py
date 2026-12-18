@@ -14,8 +14,9 @@ Storage layout:
 from __future__ import annotations
 
 import json
+import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,20 @@ import httpx
 
 CACHE_DIR = Path.home() / ".finnctl" / "cache"
 IMAGE_CDN = "https://images.finncdn.no/dynamic/1280w/"
+
+# A cache name is a single folder name inside CACHE_DIR: no path separators, and
+# no leading dot, so "." / ".." can never point outside the cache.
+_NAME_RE = re.compile(r"[\w-][\w.-]{0,99}")
+
+
+def check_name(name: str) -> str:
+    """Return ``name`` if it is a valid cache folder name, else raise ValueError."""
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+        raise ValueError(
+            f"Invalid cache name {name!r}: use letters, digits, '_', '-' or '.', "
+            "not starting with '.'"
+        )
+    return name
 
 
 @dataclass
@@ -34,21 +49,33 @@ class CachedAd:
     marketplace: str
     cached_at: str  # ISO-8601
 
+    @property
+    def image_count(self) -> int:
+        images = self.folder / "images"
+        return len(list(images.glob("*"))) if images.exists() else 0
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["folder"] = str(self.folder)
+        d["image_count"] = self.image_count
+        return d
+
 
 class AdCache:
 
     @staticmethod
     def resolve(id_or_name: str) -> Path:
         """Return the cache folder path for a given finn_id or name."""
-        return CACHE_DIR / id_or_name
+        return CACHE_DIR / check_name(id_or_name)
 
     @staticmethod
     def find(id_or_name: str) -> Path:
         """
         Return the cache folder, searching by both folder name and finn_id
-        stored in meta.json. Raises FileNotFoundError if not found.
+        stored in meta.json. Raises FileNotFoundError if not found, ValueError
+        if ``id_or_name`` is not a valid cache name.
         """
-        direct = CACHE_DIR / id_or_name
+        direct = CACHE_DIR / check_name(id_or_name)
         if (direct / "meta.json").exists():
             return direct
 
@@ -63,6 +90,32 @@ class AdCache:
                     pass
 
         raise FileNotFoundError(f"No cached ad found for {id_or_name!r}")
+
+    @staticmethod
+    def resolve_finn_id(id_or_name: str) -> str:
+        """
+        Map a cache name to its finn_id. If nothing is cached under that name,
+        the input is assumed to already be a finn_id and returned unchanged
+        (callers that build URLs from it validate it as a finn ID).
+        """
+        try:
+            return AdCache.finn_id_of(id_or_name)
+        except (FileNotFoundError, ValueError):
+            return id_or_name
+
+    @staticmethod
+    def finn_id_of(id_or_name: str) -> str:
+        """
+        Return the finn_id recorded in a cached ad's meta.json.
+
+        Raises FileNotFoundError if not cached, ValueError if meta.json is unusable.
+        """
+        folder = AdCache.find(id_or_name)
+        try:
+            meta = json.loads((folder / "meta.json").read_text())
+            return str(meta["finn_id"])
+        except (OSError, json.JSONDecodeError, KeyError) as e:
+            raise ValueError(f"Could not read cache metadata in {folder}: {e}") from e
 
     @staticmethod
     def list() -> list[CachedAd]:
@@ -107,7 +160,7 @@ class AdCache:
         Save the ad payload and download images to the cache folder.
         Returns the folder path.
         """
-        folder_name = name or finn_id
+        folder_name = check_name(name or str(finn_id))
         folder = CACHE_DIR / folder_name
         folder.mkdir(parents=True, exist_ok=True)
         images_dir = folder / "images"

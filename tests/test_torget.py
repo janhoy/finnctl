@@ -1,0 +1,92 @@
+"""Unit tests for the Torget search client (offline, stubbed HTTP)."""
+
+import json
+
+from bs4 import BeautifulSoup
+
+from finnctl.client import FinnClient, SearchAd, StructuredDataError
+from finnctl.marketplaces.torget import SEARCH_API_PATH, SEARCH_PATH, TorgetClient
+
+
+class _StubFinn:
+    """FinnClient stand-in: JSON API answers with `api`, or fails if None."""
+
+    def __init__(self, api=None, html=""):
+        self._api = api
+        self._soup = BeautifulSoup(html, "html.parser")
+        self.calls: list[tuple[str, dict]] = []
+
+    def get_json(self, path, params=None):
+        self.calls.append((path, params))
+        if self._api is None:
+            raise StructuredDataError("stub: no API")
+        return self._api
+
+    def get_page(self, path, params=None):
+        self.calls.append((path, params))
+        return self._soup
+
+    # Location helpers are reused from the real client.
+    extract_schema_items = FinnClient.extract_schema_items
+    extract_card_locations = FinnClient.extract_card_locations
+    extract_total = FinnClient.extract_total
+
+
+def _api(docs, match_count=2, last=1):
+    return {
+        "docs": docs,
+        "metadata": {"result_size": {"match_count": match_count}, "paging": {"last": last}},
+    }
+
+
+def _doc(ad_id, amount, **kw):
+    d = {
+        "type": "bap",
+        "ad_id": ad_id,
+        "heading": f"Ting {ad_id}",
+        "location": "Oslo",
+        "canonical_url": f"https://www.finn.no/recommerce/forsale/item/{ad_id}",
+        "image": {"url": f"https://images.finncdn.no/dynamic/default/item/{ad_id}/z"},
+        "price": {"amount": amount, "currency_code": "NOK"},
+        "trade_type": "Til salgs",
+    }
+    d.update(kw)
+    return d
+
+
+def test_search_uses_json_api_and_maps_docs():
+    stub = _StubFinn(api=_api([_doc(1, 250), _doc(2, 0, trade_type="Gis bort")], match_count=40, last=2))
+    result = TorgetClient(stub).search("stol", sort="price-asc", price_max=500)
+    path, params = stub.calls[0]
+    assert path == SEARCH_API_PATH
+    assert params == {"q": "stol", "sort": "PRICE_ASC", "price_to": 500}
+    assert (result.total, result.last_page) == (40, 2)
+    assert result.ads[0] == SearchAd(
+        id="1",
+        title="Ting 1",
+        url="https://www.finn.no/recommerce/forsale/item/1",
+        price=250,
+        location="Oslo",
+        image_url="https://images.finncdn.no/dynamic/default/item/1/z",
+        trade_type="Til salgs",
+    )
+    assert result.ads[1].price == 0          # "Gis bort" stays 0 (free), not None
+    assert result.ads[1].trade_type == "Gis bort"
+
+
+def test_search_falls_back_to_json_ld_page():
+    ld = {
+        "@type": "CollectionPage",
+        "description": "7 annonser",
+        "mainEntity": {"itemListElement": [{"item": {
+            "name": "Gammel stol",
+            "url": "https://www.finn.no/recommerce/forsale/item/77",
+            "offers": {"price": "100", "priceCurrency": "NOK"},
+        }}]},
+    }
+    html = f'<script type="application/ld+json">{json.dumps(ld)}</script>'
+    stub = _StubFinn(api=None, html=html)
+    result = TorgetClient(stub).search("stol")
+    assert [c[0] for c in stub.calls] == [SEARCH_API_PATH, SEARCH_PATH]
+    assert result.total == 7
+    assert [(a.id, a.price) for a in result.ads] == [("77", 100)]

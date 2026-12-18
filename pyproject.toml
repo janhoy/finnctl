@@ -19,9 +19,13 @@ cli = [
     "rich>=13.0",
     "browser-cookie3>=0.19",
 ]
+mcp = [
+    "mcp>=1.20,<2",
+]
 
 [project.scripts]
 finnctl = "finnctl.main:app"
+finnctl-mcp = "finnctl.mcp_server:main"
 
 [dependency-groups]
 dev = [

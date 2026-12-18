@@ -1,23 +1,28 @@
 """Lettings (property to let / homes for rent) client for finn.no.
 
-Searches https://www.finn.no/realestate/lettings/search.html and parses the
-result cards from the returned HTML. Structurally close to the homes-for-sale
-search, but rentals have no ownership form, the price is a monthly rent, and
-the sort keys use ``RENT_*`` instead of ``PRICE_*``.
+Searches https://www.finn.no/realestate/lettings/search.html. Structurally the
+same as the homes-for-sale search (structured route data first, HTML result
+cards as fallback), but rentals have no ownership form, the price is a monthly
+rent, and the sort keys use ``RENT_*`` instead of ``PRICE_*``.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict, dataclass, field
 
-from ..client import BASE_URL, FinnClient
+from ..client import BASE_URL, FinnClient, StructuredDataError
+from . import search_docs
 from .realestate import (
-    MAX_BEDROOMS_FILTER,
     _extract_total,
+    _finnkode,
     _to_int,
-    resolve_location_code,
+    build_params,
+    dedupe,
 )
+
+log = logging.getLogger("finnctl")
 
 SEARCH_PATH = "/realestate/lettings/search.html"
 
@@ -79,11 +84,13 @@ class RentalSearchResult:
     ads: list[RentalAd] = field(default_factory=list)
     total: int = 0
     page: int = 1
+    last_page: int | None = None   # known when results came from structured data
 
     def to_dict(self) -> dict:
         return {
             "total": self.total,
             "page": self.page,
+            "last_page": self.last_page,
             "ads": [a.to_dict() for a in self.ads],
         }
 
@@ -107,38 +114,59 @@ class LettingsClient:
         area_min: int | None = None,
         location: str | None = None,
     ) -> RentalSearchResult:
-        params: dict = {"sort": SORT_MAP.get(sort, sort)}
-        if query:
-            params["q"] = query
-        if page > 1:
-            params["page"] = page
-        if price_min is not None:
-            params["price_from"] = price_min
-        if price_max is not None:
-            params["price_to"] = price_max
-        if bedrooms_min is not None:
-            # finn.no's bedroom facet tops out at "5+"; higher values are
-            # silently ignored by the server, so clamp to keep the filter active.
-            params["min_bedrooms"] = min(bedrooms_min, MAX_BEDROOMS_FILTER)
-        if area_min is not None:
-            params["area_from"] = area_min
-        if location:
-            params["location"] = resolve_location_code(location)
+        params = build_params(
+            query,
+            page=page,
+            sort=SORT_MAP.get(sort, sort),
+            price_min=price_min,
+            price_max=price_max,
+            property_types=[resolve_property_type(t) for t in property_types or []],
+            bedrooms_min=bedrooms_min,
+            area_min=area_min,
+            location=location,
+        )
 
-        if property_types:
-            params["property_type"] = [resolve_property_type(t) for t in property_types]
+        try:
+            route_data = self._finn.get_route_data(SEARCH_PATH, params=params)
+            results = search_docs.results_from_route_data(route_data)
+        except StructuredDataError as e:
+            log.warning("lettings search: structured data unavailable (%s); parsing HTML", e)
+            return _search_html(self._finn, params, page)
 
-        soup = self._finn.get_page(SEARCH_PATH, params=params)
+        return RentalSearchResult(
+            ads=dedupe(_ad_from_doc(d) for d in results["docs"]),
+            total=search_docs.match_count(results),
+            page=page,
+            last_page=search_docs.last_page(results),
+        )
 
-        ads: list[RentalAd] = []
-        seen: set[str] = set()  # the top "featured" card duplicates a real listing
-        for card in soup.find_all("article", class_=re.compile(r"sf-search-ad")):
-            ad = _parse_card(card)
-            if ad is not None and ad.id not in seen:
-                seen.add(ad.id)
-                ads.append(ad)
 
-        return RentalSearchResult(ads=ads, total=_extract_total(soup), page=page)
+def _ad_from_doc(doc: dict) -> RentalAd | None:
+    finnkode = search_docs.ad_id(doc)
+    if not finnkode:
+        return None
+    return RentalAd(
+        id=finnkode,
+        title=search_docs.text(doc, "heading") or "",
+        url=doc.get("canonical_url") or f"{BASE_URL}/realestate/lettings/ad.html?finnkode={finnkode}",
+        rent=search_docs.price(doc),
+        location=search_docs.text(doc, "location"),
+        area_m2=search_docs.area_m2(doc),
+        bedrooms=search_docs.bedrooms(doc),
+        property_type=search_docs.text(doc, "property_type_description"),
+        image_url=search_docs.image_url(doc),
+    )
+
+
+def _search_html(finn: FinnClient, params: dict, page: int) -> RentalSearchResult:
+    """Fallback: parse the result cards from the HTML search page."""
+    soup = finn.get_page(SEARCH_PATH, params=params)
+    cards = soup.find_all("article", class_=re.compile(r"sf-search-ad"))
+    return RentalSearchResult(
+        ads=dedupe(_parse_card(card) for card in cards),
+        total=_extract_total(soup),
+        page=page,
+    )
 
 
 def resolve_property_type(name: str) -> int:
@@ -160,8 +188,7 @@ def _parse_card(card) -> RentalAd | None:
         return None
 
     href = link.get("href", "")
-    m = re.search(r"finnkode=(\d+)", href)
-    finnkode = link.get("id") or (m.group(1) if m else None)
+    finnkode = _finnkode(link)
     if not finnkode:
         return None
 

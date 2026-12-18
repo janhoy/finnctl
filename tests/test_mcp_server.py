@@ -1,0 +1,223 @@
+"""
+Tests for the MCP server, through a real MCP client session connected in memory.
+
+finn.no is never contacted: core-library calls are monkeypatched.
+"""
+
+from typing import get_args
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
+
+from finnctl import auth  # noqa: E402
+from finnctl.marketplaces import (  # noqa: E402
+    ad_cache,
+    ad_put,
+    lettings,
+    my_items,
+    realestate,
+    torget,
+)
+from finnctl.marketplaces.listing import ListingNotFoundError  # noqa: E402
+from finnctl.marketplaces.realestate import HomeAd, HomeSearchResult, RealestateClient  # noqa: E402
+from finnctl.mcp_server import server  # noqa: E402
+from finnctl.mcp_server.server import build_server  # noqa: E402
+
+READ_TOOLS = {
+    "search_torget", "search_homes_for_sale", "search_homes_for_rent", "get_listing",
+    "session_status", "list_my_ads", "get_my_ad", "list_cached_ads", "cache_my_ad",
+}
+WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad"}
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    """No real session or cache: tests opt in explicitly."""
+    monkeypatch.setattr(ad_cache, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(auth, "load_session", lambda: None)
+
+
+async def _tools(allow_write=False):
+    async with create_connected_server_and_client_session(build_server(allow_write=allow_write)) as client:
+        return {t.name: t for t in (await client.list_tools()).tools}
+
+
+async def _call(name, args=None, *, allow_write=False):
+    async with create_connected_server_and_client_session(build_server(allow_write=allow_write)) as client:
+        return await client.call_tool(name, args or {})
+
+
+# ── registration & schemas ────────────────────────────────────────────────────
+
+@pytest.mark.anyio
+async def test_read_only_by_default():
+    assert set(await _tools()) == READ_TOOLS
+
+
+@pytest.mark.anyio
+async def test_write_tools_only_with_flag():
+    assert set(await _tools(allow_write=True)) == READ_TOOLS | WRITE_TOOLS
+
+
+@pytest.mark.anyio
+async def test_annotations_and_titles():
+    tools = await _tools(allow_write=True)
+    for name, tool in tools.items():
+        assert tool.title, name
+        assert tool.description, name
+        a = tool.annotations
+        if name in WRITE_TOOLS:
+            assert a.destructiveHint is True and a.readOnlyHint is False, name
+        elif name == "cache_my_ad":
+            assert a.readOnlyHint is False and a.destructiveHint is False, name
+        else:
+            assert a.readOnlyHint is True, name
+
+
+@pytest.mark.anyio
+async def test_enum_and_output_schemas():
+    tools = await _tools()
+    homes = tools["search_homes_for_sale"]
+    sort = homes.inputSchema["properties"]["sort"]
+    assert set(sort["enum"]) == set(realestate.SORT_MAP)
+    assert {"ads", "total", "page", "last_page"} <= set(homes.outputSchema["properties"])
+    assert "key_info" in tools["get_listing"].outputSchema["properties"]
+
+
+def test_literals_match_core_maps():
+    """The tool enums are spelled out for readability; keep them in step with the core."""
+    assert set(get_args(server.TorgetSort)) == set(torget.SORT_MAP)
+    assert set(get_args(server.HomesSort)) == set(realestate.SORT_MAP)
+    assert set(get_args(server.LettingsSort)) == set(lettings.SORT_MAP)
+    assert set(get_args(server.HomesPropertyType)) == set(realestate.PROPERTY_TYPES)
+    assert set(get_args(server.LettingsPropertyType)) == set(lettings.PROPERTY_TYPES)
+    assert set(get_args(server.Ownership)) == set(realestate.OWNERSHIP_TYPES)
+    assert set(get_args(server.AdState)) == set(my_items.STATE_MAP)
+
+
+# ── tool calls ────────────────────────────────────────────────────────────────
+
+@pytest.mark.anyio
+async def test_search_homes_returns_structured_content_and_applies_limit(monkeypatch):
+    seen = {}
+
+    def fake_search(self, query=None, **kw):
+        seen.update(kw, query=query)
+        ads = [HomeAd(id=str(i), title=f"Bolig {i}", url=f"https://www.finn.no/{i}", price=i * 1000)
+               for i in range(1, 6)]
+        return HomeSearchResult(ads=ads, total=99, page=kw["page"], last_page=4)
+
+    monkeypatch.setattr(RealestateClient, "search", fake_search)
+    result = await _call("search_homes_for_sale", {
+        "property_types": ["leilighet"], "ownership": ["selveier"], "location": "Oslo",
+        "sort": "price-asc", "page": 2, "limit": 3,
+    })
+    assert not result.isError
+    data = result.structuredContent
+    assert (data["total"], data["page"], data["last_page"]) == (99, 2, 4)
+    assert [a["id"] for a in data["ads"]] == ["1", "2", "3"]
+    assert seen["property_types"] == ["leilighet"]
+    assert seen["ownership_types"] == ["selveier"]
+    assert seen["sort"] == "price-asc"
+
+
+@pytest.mark.anyio
+async def test_invalid_enum_is_rejected():
+    result = await _call("search_homes_for_sale", {"sort": "cheapest"})
+    assert result.isError
+
+
+@pytest.mark.anyio
+async def test_get_listing_validates_and_maps_not_found(monkeypatch):
+    def not_found(finn, code):
+        raise ListingNotFoundError(f"No finn.no ad with finnkode {code}")
+
+    monkeypatch.setattr(server, "get_listing", not_found)
+    bad = await _call("get_listing", {"finnkode": "abc"})
+    assert bad.isError
+    missing = await _call("get_listing", {"finnkode": "123"})
+    assert missing.isError
+    assert "No finn.no ad with finnkode 123" in missing.content[0].text
+
+
+@pytest.mark.anyio
+async def test_auth_tools_explain_how_to_log_in():
+    result = await _call("list_my_ads")
+    assert result.isError
+    assert "finnctl login" in result.content[0].text
+
+
+@pytest.mark.anyio
+async def test_session_status_when_logged_out():
+    result = await _call("session_status")
+    assert not result.isError
+    assert result.structuredContent["logged_in"] is False
+
+
+@pytest.mark.anyio
+async def test_session_status_never_exposes_cookie(monkeypatch):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="secret=1", email="a@b", login_id=7))
+    result = await _call("session_status")
+    assert result.structuredContent == {"logged_in": True, "email": "a@b", "login_id": 7, "spid_id": None}
+    assert "secret" not in result.content[0].text
+
+
+@pytest.mark.anyio
+async def test_pause_ad_resolves_cache_name(monkeypatch):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    ad_cache.AdCache.save("456", {"data": {"title": "Stol"}}, [], name="stolen")
+    paused = []
+    monkeypatch.setattr(ad_put, "pause_ad", lambda finn, s, fid: paused.append(fid))
+
+    result = await _call("pause_ad", {"id_or_name": "stolen"}, allow_write=True)
+    assert not result.isError
+    assert result.structuredContent == {"finn_id": "456", "paused": True}
+    assert paused == ["456"]
+
+
+@pytest.mark.anyio
+async def test_push_ad_requires_cached_ad(monkeypatch):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    result = await _call("push_ad", {"id_or_name": "nope"}, allow_write=True)
+    assert result.isError
+    assert "cache_my_ad" in result.content[0].text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", ["..", "../x", ".hidden", "a/b"])
+async def test_cache_name_traversal_is_rejected(monkeypatch, name):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    result = await _call("cache_my_ad", {"finn_id": "123", "name": name})
+    assert result.isError
+    deleted = await _call("delete_cached_ad", {"id_or_name": name}, allow_write=True)
+    assert deleted.isError
+
+
+@pytest.mark.anyio
+async def test_expired_session_maps_to_login_hint(monkeypatch):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+
+    def expired(self, **kw):
+        raise auth.SessionExpiredError("expired")
+
+    monkeypatch.setattr(my_items.MyItemsClient, "fetch_all", expired)
+    result = await _call("list_my_ads")
+    assert result.isError
+    assert "finnctl login" in result.content[0].text
+
+
+@pytest.mark.anyio
+async def test_session_status_is_read_only(monkeypatch):
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    monkeypatch.setattr(auth, "fetch_identity", lambda c: {"loginId": 5, "email": "x@y"})
+    monkeypatch.setattr(auth, "save_session", lambda s: pytest.fail("session_status must not write"))
+    result = await _call("session_status")
+    assert result.structuredContent["login_id"] == 5

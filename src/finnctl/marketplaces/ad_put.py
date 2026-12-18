@@ -20,7 +20,7 @@ import copy
 import json
 import re
 
-from ..auth import Session
+from ..auth import Session, check_authenticated, check_finn_id
 from ..client import FinnClient
 
 EDIT_BASE = "/recommerce/create"
@@ -48,6 +48,7 @@ def push_ad(
     Raises:
         httpx.HTTPStatusError on API failures.
     """
+    finn_id = check_finn_id(finn_id)
     payload = copy.deepcopy(payload)
 
     if price is not None:
@@ -64,6 +65,7 @@ def push_ad(
         },
         json=payload,
     )
+    check_authenticated(resp)
     resp.raise_for_status()
 
     return f"https://www.finn.no{EDIT_BASE}/{finn_id}"
@@ -76,6 +78,7 @@ def _fetch_csrf_token(finn: FinnClient, session: Session) -> str:
     Raises ValueError if the token cannot be found.
     """
     resp = finn._http.get("/my-items", headers=session.auth_header())
+    check_authenticated(resp)
     resp.raise_for_status()
     m = re.search(r'window\.MYADS_STATE\s*=\s*(\{)', resp.text)
     if not m:
@@ -118,6 +121,7 @@ def pause_ad(finn: FinnClient, session: Session, finn_id: str) -> None:
 
     Raises httpx.HTTPStatusError on API failures, ValueError if CSRF not found.
     """
+    finn_id = check_finn_id(finn_id)
     csrf = _fetch_csrf_token(finn, session)
     resp = finn._http.put(
         f"/my-items/api/action/items/{finn_id}/pause",
@@ -126,4 +130,5 @@ def pause_ad(finn: FinnClient, session: Session, finn_id: str) -> None:
             "CSRF-Token": csrf,
         },
     )
+    check_authenticated(resp)
     resp.raise_for_status()

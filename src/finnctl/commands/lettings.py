@@ -100,7 +100,7 @@ def search(
     ads = result.ads[:limit]
 
     if json_out:
-        payload = {"total": result.total, "page": result.page, "ads": [a.to_dict() for a in ads]}
+        payload = {**result.to_dict(), "ads": [a.to_dict() for a in ads]}
         print(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
         raise typer.Exit(0)
 

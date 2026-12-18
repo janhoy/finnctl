@@ -7,6 +7,7 @@ with a stub HTTP client, so no request ever reaches finn.no.
 import pytest
 from bs4 import BeautifulSoup
 
+from finnctl.client import StructuredDataError
 from finnctl.marketplaces.lettings import (
     SORT_MAP,
     LettingsClient,
@@ -110,12 +111,27 @@ def test_parse_card_agent_name_not_mistaken_for_type():
 # ── search() param building & dedup (stubbed HTTP) ────────────────────────────
 
 class _StubFinn:
-    def __init__(self, html: str):
+    """
+    Stands in for FinnClient and records the params.
+
+    With no ``route_data`` the structured endpoint "fails", so search() falls
+    back to parsing ``html``. That keeps the card-parsing path covered.
+    """
+
+    def __init__(self, html: str = "", route_data: dict | None = None):
         self._soup = BeautifulSoup(html, "html.parser")
+        self._route_data = route_data
         self.last_params: dict | None = None
+        self.last_path: str | None = None
+
+    def get_route_data(self, path, params=None):
+        self.last_path, self.last_params = path, params
+        if self._route_data is None:
+            raise StructuredDataError("stub: no route data")
+        return self._route_data
 
     def get_page(self, path, params=None):
-        self.last_params = params
+        self.last_path, self.last_params = path, params
         return self._soup
 
 
@@ -147,3 +163,47 @@ def test_search_deduplicates_featured_card():
     html = "<div>2 treff</div>" + _card("111", link_id=False) + _card("111") + _card("222")
     result = LettingsClient(_StubFinn(html)).search()
     assert [a.id for a in result.ads] == ["111", "222"]
+
+
+# ── structured route data (primary path) ──────────────────────────────────────
+
+def test_search_structured_maps_docs():
+    doc = {
+        "type": "realestate",
+        "ad_id": 555,
+        "heading": "Hybel nær UiO",
+        "location": "Studentveien 2, Oslo",
+        "canonical_url": "https://www.finn.no/realestate/lettings/ad.html?finnkode=555",
+        "image": {"url": "https://images.finncdn.no/dynamic/default/item/555/y"},
+        "price_suggestion": {"amount": 6_500},
+        "price_total": {"amount": 6_500},
+        "area_range": {"size_from": 18, "size_to": 18},
+        "number_of_bedrooms": 1,
+        "property_type_description": "Hybel",
+    }
+    route_data = {
+        "routes/realestate/search/search": {
+            "results": {
+                "docs": [doc, doc],
+                "metadata": {"result_size": {"match_count": 9}, "paging": {"last": 1}},
+            }
+        }
+    }
+    stub = _StubFinn(route_data=route_data)
+    result = LettingsClient(stub).search(property_types=["hybel"], sort="price-asc")
+    assert stub.last_path == "/realestate/lettings/search.html"
+    assert stub.last_params["sort"] == "RENT_ASC"
+    assert (result.total, result.last_page) == (9, 1)
+    assert result.ads == [
+        RentalAd(
+            id="555",
+            title="Hybel nær UiO",
+            url="https://www.finn.no/realestate/lettings/ad.html?finnkode=555",
+            rent=6_500,
+            location="Studentveien 2, Oslo",
+            area_m2=18,
+            bedrooms=1,
+            property_type="Hybel",
+            image_url="https://images.finncdn.no/dynamic/default/item/555/y",
+        )
+    ]
