@@ -31,6 +31,7 @@ from .. import auth
 from ..client import FinnClient, SearchResult
 from ..marketplaces import ad_put
 from ..marketplaces.ad_cache import AdCache
+from ..marketplaces.ad_create import DraftResult, create_draft_ad
 from ..marketplaces.ad_get import fetch_ad_payload, image_uris, marketplace_from_payload
 from ..marketplaces.ad_republish import RepublishResult, republish_ad
 from ..marketplaces.lettings import LettingsClient, RentalSearchResult
@@ -100,6 +101,8 @@ WRITE_NOTE = """
 - Write tools are enabled: pause_ad, push_ad and republish_ad change the user's live
   ads on finn.no. Confirm with the user before using them. push_ad and republish_ad
   leave the ad as a draft and return an edit URL the user must open to publish.
+- create_draft_torget_ad makes a new Torget ad as an unpublished draft, with images
+  from local files. Only the user can publish it, from the returned edit URL.
 """
 
 READ_ONLY_NOTE = """
@@ -155,6 +158,8 @@ async def _call(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     except ListingNotFoundError as e:
         raise ToolError(str(e)) from e
     except FileNotFoundError as e:
+        if "image" in str(e).lower():
+            raise ToolError(str(e)) from e
         raise ToolError(
             f"{e}. Use list_cached_ads to see what is cached, or cache_my_ad to cache it."
         ) from e
@@ -447,6 +452,53 @@ def _register_write_tools(mcp: FastMCP) -> None:
         """
         session = _session()
         return await _call(republish_ad, _finn(ctx), session, id_or_name, name=name, price=price)
+
+    @mcp.tool(
+        title="Create Torget draft ad",
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True),
+    )
+    async def create_draft_torget_ad(
+        ctx: Context,
+        title: Annotated[str, Field(min_length=1, max_length=120, description="Ad headline.")],
+        description: Annotated[str, Field(min_length=1, description="Ad text. Plain text; blank lines separate paragraphs.")],
+        category: Annotated[str, Field(min_length=1, description=(
+            "finn.no category: its label ('Mobiltelefoner'), its path "
+            "('Telefoner og tilbehør > Mobiltelefoner') or its numeric id. "
+            "An unknown or ambiguous name fails with the close matches."
+        ))],
+        price: Annotated[int | None, Field(ge=0, description="Price in NOK. Required for trade_type 'sale'.")] = None,
+        condition: Annotated[TorgetCondition | None, Field(description=(
+            "new (Helt ny), like-new (Som ny), good (Pent brukt - i god stand), "
+            "used (Godt brukt), needs-repair (Må fikses)."
+        ))] = None,
+        trade_type: TorgetTradeType = "sale",
+        attributes: Annotated[dict[str, str] | None, Field(description=(
+            "The category's own fields by name, with an option's label or value, e.g. "
+            "{'mobile_brand': 'Apple', 'mobile_model': 'iPhone 15', 'mobile_memory_size': '128 GB'}. "
+            "A wrong field or option fails with the valid ones, before anything is uploaded."
+        ))] = None,
+        image_paths: Annotated[list[str] | None, Field(description=(
+            "Absolute paths of image files on this machine (jpg, png, heic, webp), in display "
+            "order: the first is the main picture."
+        ))] = None,
+        finn_id: Annotated[str | None, Field(pattern=r"^\d+$", description=(
+            "Fill in an existing draft instead of creating a new one, e.g. to retry after an error."
+        ))] = None,
+    ) -> DraftResult:
+        """Create a new Torget ad as an unpublished draft, with images.
+
+        Nothing is published: the draft is invisible to others until the user opens
+        edit_url, checks it, and publishes it there (shipping and payment options
+        are chosen in that step). `violations` lists anything finn.no still wants.
+        Confirm the text, price and images with the user first.
+        """
+        session = _session()
+        return await _call(
+            create_draft_ad, _finn(ctx), session, title=title, description=description,
+            category=category, price=price, condition=condition, trade_type=trade_type,
+            attributes=attributes, image_paths=image_paths or [], finn_id=finn_id,
+            progress=lambda msg: log.info(msg),
+        )
 
     @mcp.tool(
         title="Delete cached ad",

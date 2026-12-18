@@ -40,6 +40,7 @@ from .auth import (
 )
 from .client import Coordinates, FinnClient, SearchAd, SearchResult, StructuredDataError
 from .marketplaces.ad_cache import AdCache, CachedAd
+from .marketplaces.ad_create import DraftResult, create_draft_ad
 from .marketplaces.ad_get import fetch_ad_payload, image_uris
 from .marketplaces.ad_put import pause_ad, push_ad
 from .marketplaces.ad_republish import RepublishResult, republish_ad
@@ -66,6 +67,8 @@ __all__ = [
     "get_listing",
     "republish_ad",
     "RepublishResult",
+    "create_draft_ad",
+    "DraftResult",
     "StructuredDataError",
     "AdCache",
     "CachedAd",

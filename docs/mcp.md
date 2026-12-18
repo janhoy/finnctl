@@ -87,10 +87,11 @@ All of these are marked read-only except `cache_my_ad`, which writes to the loca
 | `push_ad` | Upload a cached ad's content back to finn.no, with an optional new price |
 | `republish_ad` | Re-list an ad so it shows up as new (see [CLI: pause and republish](cli.md#pause-and-republish)) |
 | `delete_cached_ad` | Delete an ad from the local cache |
+| `create_draft_torget_ad` | Create a new Torget ad as an unpublished draft: title, description, category, price, condition, the category's own fields (brand, model, size, …) and images from local files |
 
-These tools are marked *destructive*, so MCP clients ask you before running them. The server's instructions also tell the agent to confirm first.
+These tools, except `create_draft_torget_ad`, are marked *destructive*, so MCP clients ask you before running them. `create_draft_torget_ad` only adds a draft, but it still needs `--allow-write`. The server's instructions also tell the agent to confirm first.
 
-`push_ad` and `republish_ad` never publish anything. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
+`push_ad`, `republish_ad` and `create_draft_torget_ad` never publish anything. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
 
 Without `--allow-write`, these tools are not registered at all, so an agent cannot call them by mistake.
 
@@ -143,6 +144,10 @@ With `--allow-write`:
 > Republish my expired ads with prices 10 % lower, and give me the edit links.
 
 > Pause all my active ski ads.
+
+> Make a draft ad for my iPhone 15 Pro 128 GB, natural titanium, no marks, 83 % battery. Price it at about the average for private sellers in "Pent brukt" condition. Use all the photos in ~/Pictures/iphone15/.
+
+The agent checks prices with `search_torget`, looks at the photos, writes the text, and calls `create_draft_torget_ad` with `category="Mobiltelefoner"`, `condition="good"`, `attributes={"mobile_brand": "Apple", "mobile_model": "iPhone 15", "mobile_memory_size": "128 GB"}` and the image paths. You open the returned `edit_url`, choose shipping, and publish.
 
 The agent uses `list_my_ads` to find the ads, `search_torget` to check comparable prices, and then `republish_ad` or `pause_ad`. Your client asks you to approve each write call.
 

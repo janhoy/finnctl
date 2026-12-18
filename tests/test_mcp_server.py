@@ -30,7 +30,7 @@ READ_TOOLS = {
     "search_torget", "search_homes_for_sale", "search_homes_for_rent", "get_listing",
     "session_status", "list_my_ads", "get_my_ad", "list_cached_ads", "cache_my_ad",
 }
-WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad"}
+WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad", "create_draft_torget_ad"}
 
 
 @pytest.fixture
@@ -74,7 +74,9 @@ async def test_annotations_and_titles():
         assert tool.title, name
         assert tool.description, name
         a = tool.annotations
-        if name in WRITE_TOOLS:
+        if name == "create_draft_torget_ad":  # adds a draft, changes nothing that exists
+            assert a.readOnlyHint is False and a.destructiveHint is False, name
+        elif name in WRITE_TOOLS:
             assert a.destructiveHint is True and a.readOnlyHint is False, name
         elif name == "cache_my_ad":
             assert a.readOnlyHint is False and a.destructiveHint is False, name
