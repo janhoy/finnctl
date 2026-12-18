@@ -101,17 +101,41 @@ def upload_image(finn: FinnClient, session: Session, finn_id: str, path: str | P
             "width": data.get("width"), "height": data.get("height")}
 
 
-def save_draft(finn: FinnClient, session: Session, finn_id: str, data: dict, etag: str) -> dict:
-    """Save the ad's fields without publishing. Returns finn.no's answer (etag, violations…)."""
+def check_image_paths(paths: Iterable[str | Path]) -> list[Path]:
+    """Expand and check local image files. Raises before anything is sent to finn.no."""
+    checked = []
+    for p in (Path(p).expanduser() for p in paths):
+        if not p.is_file():
+            raise FileNotFoundError(f"No such image: {p}")
+        if p.suffix.lower() not in IMAGE_TYPES:
+            raise ValueError(f"Not a supported image type: {p.name} (use {', '.join(IMAGE_TYPES)})")
+        checked.append(p)
+    return checked
+
+
+def save_draft(
+    finn: FinnClient, session: Session, finn_id: str, data: dict, etag: str, *, commit: bool = False,
+) -> dict:
+    """
+    Save the ad's fields. Returns finn.no's answer (etag, violations…).
+
+    By default (``commit=False``) nothing is published. ``commit=True`` is the
+    editor's submit button: on a draft it would publish, so only ``ad_images``
+    uses it, for ads that are already published ("Lagre endringer").
+    """
     finn_id = check_finn_id(finn_id)
     resp = finn._http.put(
         f"{EDIT_BASE}/api/item/{finn_id}",
         headers={**session.auth_header(), "Content-Type": "application/json", "E-Tag": etag},
-        json={"commit": False, "data": data, "itemState": "draft"},
+        json={"commit": commit, "data": data, "itemState": "edit" if commit else "draft"},
     )
     check_authenticated(resp)
-    if resp.status_code == 409:  # saved, but finn.no lists what is still missing or wrong
-        return resp.json()
+    if resp.status_code == 409:
+        if commit:  # a committed change is refused as a whole
+            violations = (resp.json() or {}).get("violations") or []
+            raise ValueError("finn.no refused the change: "
+                             + "; ".join(f"{v.get('field')}: {v.get('message')}" for v in violations))
+        return resp.json()  # a draft is saved; violations list what is still missing
     if resp.status_code == 400:
         raise ValueError(f"finn.no refused to save the draft (HTTP 400): {resp.text[:300] or 'no details'}")
     resp.raise_for_status()
@@ -243,12 +267,7 @@ def create_draft_ad(
     order; the first one is the ad's main picture.
     """
     say = progress or (lambda _msg: None)
-    paths = [Path(p).expanduser() for p in image_paths]
-    for p in paths:  # fail before touching finn.no
-        if not p.is_file():
-            raise FileNotFoundError(f"No such image: {p}")
-        if p.suffix.lower() not in IMAGE_TYPES:
-            raise ValueError(f"Not a supported image type: {p.name} (use {', '.join(IMAGE_TYPES)})")
+    paths = check_image_paths(image_paths)  # fail before touching finn.no
 
     if finn_id is None:
         finn_id = create_draft(finn, session)

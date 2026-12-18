@@ -29,8 +29,10 @@ from finnctl.mcp_server.server import build_server  # noqa: E402
 READ_TOOLS = {
     "search_torget", "search_homes_for_sale", "search_homes_for_rent", "get_listing",
     "session_status", "list_my_ads", "get_my_ad", "list_cached_ads", "cache_my_ad",
+    "list_my_ad_images",
 }
-WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad", "create_draft_torget_ad"}
+WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad", "create_draft_torget_ad",
+               "edit_my_ad_images"}
 
 
 @pytest.fixture
@@ -260,3 +262,21 @@ async def test_session_status_is_read_only(monkeypatch):
     monkeypatch.setattr(auth, "save_session", lambda s: pytest.fail("session_status must not write"))
     result = await _call("session_status")
     assert result.structuredContent["login_id"] == 5
+
+
+@pytest.mark.anyio
+async def test_edit_my_ad_images_passes_positions_and_live(monkeypatch):
+    from finnctl.marketplaces.ad_images import AdImages
+    monkeypatch.setattr(auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    seen = {}
+
+    def fake_edit(finn, session, finn_id, **kw):
+        seen.update(kw, finn_id=finn_id)
+        return AdImages(finn_id=finn_id, state="edit", edit_url="u", images=[], changed=True, live=True)
+
+    monkeypatch.setattr(server, "edit_ad_images", fake_edit)
+    result = await _call("edit_my_ad_images", {"finn_id": "5", "remove": [2], "order": [3, 1], "live": True},
+                         allow_write=True)
+    assert not result.isError
+    assert (seen["finn_id"], seen["remove"], seen["order"], seen["live"]) == ("5", [2], [3, 1], True)
+    assert result.structuredContent["live"] is True

@@ -42,6 +42,7 @@ from .client import Coordinates, FinnClient, SearchAd, SearchResult, StructuredD
 from .marketplaces.ad_cache import AdCache, CachedAd
 from .marketplaces.ad_create import DraftResult, create_draft_ad
 from .marketplaces.ad_get import fetch_ad_payload, image_uris
+from .marketplaces.ad_images import AdImage, AdImages, edit_ad_images, list_ad_images
 from .marketplaces.ad_put import pause_ad, push_ad
 from .marketplaces.ad_republish import RepublishResult, republish_ad
 from .marketplaces.lettings import LettingsClient, RentalAd, RentalSearchResult
@@ -69,6 +70,10 @@ __all__ = [
     "RepublishResult",
     "create_draft_ad",
     "DraftResult",
+    "list_ad_images",
+    "edit_ad_images",
+    "AdImages",
+    "AdImage",
     "StructuredDataError",
     "AdCache",
     "CachedAd",

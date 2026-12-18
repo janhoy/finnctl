@@ -76,6 +76,7 @@ npx @modelcontextprotocol/inspector uv run --directory /path/to/finnctl --extra 
 | `get_my_ad` | The editable content of one of your ads, as finn.no's ad editor sees it | ✓ |
 | `list_cached_ads` | Ads saved in the local cache (`~/.finnctl/cache`) | |
 | `cache_my_ad` | Download one of your ads and its images to the local cache | ✓ |
+| `list_my_ad_images` | The images of one of your Torget ads, with positions and URLs | ✓ |
 
 All of these are marked read-only except `cache_my_ad`, which writes to the local cache but never touches finn.no.
 
@@ -87,11 +88,12 @@ All of these are marked read-only except `cache_my_ad`, which writes to the loca
 | `push_ad` | Upload a cached ad's content back to finn.no, with an optional new price |
 | `republish_ad` | Re-list an ad so it shows up as new (see [CLI: pause and republish](cli.md#pause-and-republish)) |
 | `delete_cached_ad` | Delete an ad from the local cache |
+| `edit_my_ad_images` | Add (from local files), remove and reorder the images of one of your Torget ads. A published ad needs `live=true`, and the change is visible at once. |
 | `create_draft_torget_ad` | Create a new Torget ad as an unpublished draft: title, description, category, price, condition, the category's own fields (brand, model, size, …) and images from local files |
 
 These tools, except `create_draft_torget_ad`, are marked *destructive*, so MCP clients ask you before running them. `create_draft_torget_ad` only adds a draft, but it still needs `--allow-write`. The server's instructions also tell the agent to confirm first.
 
-`push_ad`, `republish_ad` and `create_draft_torget_ad` never publish anything. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
+`push_ad`, `republish_ad` and `create_draft_torget_ad` never publish anything. `edit_my_ad_images` saves a draft without publishing it, but on a published ad it changes the live ad, and only when the agent passes `live=true`. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
 
 Without `--allow-write`, these tools are not registered at all, so an agent cannot call them by mistake.
 
@@ -144,6 +146,10 @@ With `--allow-write`:
 > Republish my expired ads with prices 10 % lower, and give me the edit links.
 
 > Pause all my active ski ads.
+
+> Make the photo of the box the main picture in my iPhone ad, and remove the screenshot of the home screen.
+
+The agent calls `list_my_ad_images`, looks at the images, and calls `edit_my_ad_images` with `order` and `remove`. The ad is published, so it asks you before passing `live=true`.
 
 > Make a draft ad for my iPhone 15 Pro 128 GB, natural titanium, no marks, 83 % battery. Price it at about the average for private sellers in "Pent brukt" condition. Use all the photos in ~/Pictures/iphone15/.
 

@@ -33,6 +33,7 @@ from ..marketplaces import ad_put
 from ..marketplaces.ad_cache import AdCache
 from ..marketplaces.ad_create import DraftResult, create_draft_ad
 from ..marketplaces.ad_get import fetch_ad_payload, image_uris, marketplace_from_payload
+from ..marketplaces.ad_images import AdImages, edit_ad_images, list_ad_images
 from ..marketplaces.ad_republish import RepublishResult, republish_ad
 from ..marketplaces.lettings import LettingsClient, RentalSearchResult
 from ..marketplaces.listing import Listing, ListingNotFoundError, get_listing
@@ -103,6 +104,8 @@ WRITE_NOTE = """
   leave the ad as a draft and return an edit URL the user must open to publish.
 - create_draft_torget_ad makes a new Torget ad as an unpublished draft, with images
   from local files. Only the user can publish it, from the returned edit URL.
+- edit_my_ad_images adds, removes and reorders an ad's images. On a published ad
+  it needs live=true and changes the live ad at once.
 """
 
 READ_ONLY_NOTE = """
@@ -326,6 +329,16 @@ def _register_search_tools(mcp: FastMCP) -> None:
 
 def _register_my_ads_tools(mcp: FastMCP) -> None:
 
+    @mcp.tool(title="List my ad's images", annotations=READ)
+    async def list_my_ad_images(
+        ctx: Context,
+        finn_id: Annotated[str, Field(pattern=r"^\d+$", description="The finn ID of one of the user's own Torget ads.")],
+    ) -> AdImages:
+        """The images of one of the user's Torget ads, with their positions (1 = main picture)
+        and URLs. state is 'draft' (not published) or 'edit' (published)."""
+        session = _session()
+        return await _call(list_ad_images, _finn(ctx), session, finn_id)
+
     @mcp.tool(title="finn.no session status", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     async def session_status() -> dict[str, Any]:
         """Whether a finn.no login session is available, and for which user.
@@ -452,6 +465,39 @@ def _register_write_tools(mcp: FastMCP) -> None:
         """
         session = _session()
         return await _call(republish_ad, _finn(ctx), session, id_or_name, name=name, price=price)
+
+    @mcp.tool(
+        title="Edit my ad's images",
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True),
+    )
+    async def edit_my_ad_images(
+        ctx: Context,
+        finn_id: Annotated[str, Field(pattern=r"^\d+$", description="The finn ID of one of the user's own Torget ads.")],
+        add: Annotated[list[str] | None, Field(description=(
+            "Absolute paths of image files on this machine to add after the current images. "
+            "They get the next positions, so remove and order can refer to them."
+        ))] = None,
+        remove: Annotated[list[int] | None, Field(description="Positions (1-based) to remove.")] = None,
+        order: Annotated[list[int] | None, Field(description=(
+            "Positions to put first, in this order; the rest keep their order after them. "
+            "[3] makes image 3 the main picture."
+        ))] = None,
+        live: Annotated[bool, Field(description=(
+            "Required for a published ad (state 'edit'): the change is then visible at once. "
+            "Drafts are saved without publishing either way."
+        ))] = False,
+    ) -> AdImages:
+        """Add, remove and reorder the images of one of the user's Torget ads, in one save.
+
+        Call list_my_ad_images first to see the positions. Everything is checked before
+        anything is uploaded. On a published ad this changes the live ad at once, so get
+        the user's go-ahead and pass live=true. Confirm with the user first.
+        """
+        session = _session()
+        return await _call(
+            edit_ad_images, _finn(ctx), session, finn_id, add=add or [], remove=remove or [],
+            order=order or [], live=live, progress=lambda msg: log.info(msg),
+        )
 
     @mcp.tool(
         title="Create Torget draft ad",
