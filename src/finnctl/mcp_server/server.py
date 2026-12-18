@@ -51,6 +51,7 @@ TorgetSort = Literal["newest", "oldest", "relevance", "price-asc", "price-desc",
 TorgetCondition = Literal["new", "like-new", "good", "used", "needs-repair"]
 TorgetSeller = Literal["private", "dealer"]
 TorgetTradeType = Literal["sale", "free", "wanted"]
+TorgetSearchTradeType = Literal["offered", "sale", "free", "wanted", "all"]
 HomesSort = Literal["newest", "oldest", "price-asc", "price-desc", "area-asc", "area-desc"]
 LettingsSort = Literal["newest", "price-asc", "price-desc", "area-asc", "area-desc", "relevance"]
 HomesPropertyType = Literal["enebolig", "hus", "tomannsbolig", "leilighet", "rekkehus", "garasje"]
@@ -221,15 +222,24 @@ def _register_search_tools(mcp: FastMCP) -> None:
             "County or city name (e.g. 'Oslo', 'Trondheim'), or a finn.no location code. "
             "Unknown place names are geocoded and results sorted by distance from them."
         ))] = None,
-        condition: Annotated[list[TorgetCondition] | None, Field(description=(
-            "Only ads in any of these conditions: new (Helt ny, unopened), like-new (Som ny), "
-            "good (Pent brukt - i god stand), used (Godt brukt - visibly used), "
-            "needs-repair (Må fikses)."
+        condition: Annotated[TorgetCondition | None, Field(description=(
+            "Minimum condition: this one or better. Best first: new (Helt ny, unopened), "
+            "like-new (Som ny), good (Pent brukt - i god stand), used (Godt brukt - visibly "
+            "used), needs-repair (Må fikses). 'good' finds good, like-new and new, which is "
+            "what 'in good condition' usually means; use price_max to keep new items out "
+            "of reach, or condition_only."
+        ))] = None,
+        condition_only: Annotated[list[TorgetCondition] | None, Field(description=(
+            "Exactly these conditions, e.g. ['good'] for 'Pent brukt' only, as when comparing "
+            "prices with an item in that condition. Instead of condition, not with it."
         ))] = None,
         seller: Annotated[TorgetSeller | None, Field(description="Only private sellers or only dealers.")] = None,
-        trade_type: Annotated[TorgetTradeType | None, Field(description=(
-            "sale (Til salgs), free (Gis bort) or wanted (Ønskes kjøpt: people who want to buy)."
-        ))] = None,
+        trade_type: Annotated[TorgetSearchTradeType, Field(description=(
+            "offered (default): ads selling or giving away, which is what someone looking for "
+            "a thing wants. sale (Til salgs) or free (Gis bort) narrow that. wanted (Ønskes "
+            "kjøpt) finds people who want to buy, e.g. to gauge demand when selling; all "
+            "finds every type."
+        ))] = "offered",
         page: Page = 1,
         limit: Limit = 20,
     ) -> SearchResult:
@@ -252,7 +262,7 @@ def _register_search_tools(mcp: FastMCP) -> None:
         result = await _call(
             TorgetClient(finn).search, query, sort=sort, page=page,
             price_min=price_min, price_max=price_max, location=location, coords=coords,
-            condition=condition, seller=seller, trade_type=trade_type,
+            condition=condition, condition_only=condition_only, seller=seller, trade_type=trade_type,
         )
         return _limited(result, limit)
 
@@ -264,7 +274,10 @@ def _register_search_tools(mcp: FastMCP) -> None:
         ownership: Annotated[list[Ownership] | None, Field(description=(
             "Ownership forms: selveier (freehold), borettslag/andel (housing cooperative), aksje, obligasjon."
         ))] = None,
-        bedrooms_min: Annotated[int | None, Field(ge=0, description="Minimum bedrooms (finn caps the filter at 5+).")] = None,
+        bedrooms_min: Annotated[int | None, Field(ge=0, description=(
+            "At least this many bedrooms, like finn.no's own '3+' filter: '3 bedrooms' finds 3 or "
+            "more. finn.no has no maximum or exact count, and caps the filter at 5+."
+        ))] = None,
         area_min: Annotated[int | None, Field(ge=0, description="Minimum living area in m².")] = None,
         price_min: PriceMin = None,
         price_max: PriceMax = None,
@@ -294,7 +307,10 @@ def _register_search_tools(mcp: FastMCP) -> None:
         property_types: Annotated[list[LettingsPropertyType] | None, Field(description=(
             "Any of these types. hybel = bedsit/studio, bofellesskap = room in a shared flat."
         ))] = None,
-        bedrooms_min: Annotated[int | None, Field(ge=0, description="Minimum bedrooms (finn caps the filter at 5+).")] = None,
+        bedrooms_min: Annotated[int | None, Field(ge=0, description=(
+            "At least this many bedrooms, like finn.no's own '3+' filter: '3 bedrooms' finds 3 or "
+            "more. finn.no has no maximum or exact count, and caps the filter at 5+."
+        ))] = None,
         area_min: Annotated[int | None, Field(ge=0, description="Minimum living area in m².")] = None,
         price_min: Annotated[int | None, Field(ge=0, description="Minimum monthly rent in NOK.")] = None,
         price_max: Annotated[int | None, Field(ge=0, description="Maximum monthly rent in NOK.")] = None,

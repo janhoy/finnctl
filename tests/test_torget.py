@@ -59,7 +59,8 @@ def test_search_uses_json_api_and_maps_docs():
     result = TorgetClient(stub).search("stol", sort="price-asc", price_max=500)
     path, params = stub.calls[0]
     assert path == SEARCH_API_PATH
-    assert params == {"q": "stol", "sort": "PRICE_ASC", "price_to": 500}
+    # default trade_type "offered": for sale or given away, not "Ønskes kjøpt"
+    assert params == {"q": "stol", "sort": "PRICE_ASC", "price_to": 500, "trade_type": ["1", "2"]}
     assert (result.total, result.last_page) == (40, 2)
     assert result.ads[0] == SearchAd(
         id="1",
@@ -94,20 +95,48 @@ def test_search_falls_back_to_json_ld_page():
 
 def test_search_filters_map_to_finn_values():
     stub = _StubFinn(api=_api([]))
-    TorgetClient(stub).search("x", condition=["good", "like-new"], seller="private", trade_type="wanted")
+    TorgetClient(stub).search("x", condition_only=["good", "like-new"], seller="private", trade_type="wanted")
     params = stub.calls[0][1]
     assert params["condition"] == ["3", "2"]
     assert params["dealer_segment"] == "1"
-    assert params["trade_type"] == "3"
+    assert params["trade_type"] == ["3"]
+
+
+def test_condition_means_this_or_better():
+    stub = _StubFinn(api=_api([]))
+    client = TorgetClient(stub)
+    client.search("x", condition="good")
+    client.search("x", condition="new")
+    client.search("x", condition="needs-repair")
+    assert [c[1]["condition"] for c in stub.calls] == [["1", "2", "3"], ["1"], ["1", "2", "3", "4", "5"]]
+
+
+def test_trade_type_default_leaves_out_wanted_ads():
+    stub = _StubFinn(api=_api([]))
+    client = TorgetClient(stub)
+    client.search("x")
+    client.search("x", trade_type="sale")
+    client.search("x", trade_type="all")
+    assert stub.calls[0][1]["trade_type"] == ["1", "2"]
+    assert stub.calls[1][1]["trade_type"] == ["1"]
+    assert "trade_type" not in stub.calls[2][1]
 
 
 def test_search_rejects_unknown_filter_values():
     import pytest
     stub = _StubFinn(api=_api([]))
     with pytest.raises(ValueError, match="condition"):
-        TorgetClient(stub).search("x", condition=["mint"])
+        TorgetClient(stub).search("x", condition="mint")
+    with pytest.raises(ValueError, match="condition"):
+        TorgetClient(stub).search("x", condition_only=["mint"])
+    with pytest.raises(ValueError, match="not both"):
+        TorgetClient(stub).search("x", condition="good", condition_only=["used"])
+    with pytest.raises(ValueError, match="use condition_only for a list"):
+        TorgetClient(stub).search("x", condition=["good"])
     with pytest.raises(ValueError, match="seller"):
         TorgetClient(stub).search("x", seller="shop")
+    with pytest.raises(ValueError, match="trade_type"):
+        TorgetClient(stub).search("x", trade_type="swap")
     assert stub.calls == []
 
 

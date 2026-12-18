@@ -48,7 +48,8 @@ finnctl torget search barnevogn --location Bergen
 finnctl torget search sofa --sort distance            # nearest to you (IP-based location)
 finnctl torget search lego --page 2 --plain | grep -i "star wars"
 finnctl torget search '("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)' \
-    --condition good --seller private --json   # used, private sellers only
+    --condition-only good --seller private --json   # only "Pent brukt", private sellers
+finnctl torget search sykkel --condition good --price-max 3000   # good or better
 finnctl torget search barnesykkel --type free --location Bergen
 ```
 
@@ -59,9 +60,10 @@ The query goes to finn.no's search engine as is, so it understands `"quoted phra
 | `--price-min` | | | Minimum price |
 | `--price-max` | | | Maximum price |
 | `--location` | `-l` | | County, city or location code |
-| `--condition` | `-c` | | `new`, `like-new`, `good` (Pent brukt), `used` (Godt brukt), `needs-repair`. Repeat for several. |
+| `--condition` | `-c` | | Minimum condition: this one or better. Best first: `new`, `like-new`, `good` (Pent brukt), `used` (Godt brukt), `needs-repair`. `good` also finds like-new and new. |
+| `--condition-only` | | | Exactly this condition, e.g. `good` for Pent brukt only. Repeat for several. |
 | `--seller` | | | `private` or `dealer` |
-| `--type` | | | `sale`, `free` (Gis bort) or `wanted` (Ønskes kjøpt) |
+| `--type` | | `offered` | `offered` (for sale or given away), `sale`, `free` (Gis bort), `wanted` (Ønskes kjøpt: people who want to buy) or `all` |
 | `--sort` | `-s` | `newest` | `newest`, `oldest`, `relevance`, `price-asc`, `price-desc`, `distance` |
 | `--limit` | `-n` | 20 | Number of results to show |
 | `--page` | `-p` | 1 | Page number |
@@ -69,6 +71,8 @@ The query goes to finn.no's search engine as is, so it understands `"quoted phra
 | `--json` | | | The result as JSON, with each ad's `seller`, `published` and `sold` |
 
 A price of `Gratis` means the item is given away.
+
+The defaults follow what a search for a thing usually means. `--condition good` finds items in good condition *or better*, and other filters such as `--price-max` keep new ones out of reach if they're too dear. Use `--condition-only` for exactly one condition, for example to compare prices with an item in that condition. "Ønskes kjøpt" ads, from people who want to buy, are left out unless you ask for them with `--type wanted` or `--type all`.
 
 ## realestate search
 
@@ -87,7 +91,7 @@ finnctl eiendom search hytte --price-min 2000000 --plain
 | `--price-min` / `--price-max` | | | Asking price range |
 | `--type` | `-t` | | Property type (repeatable) |
 | `--ownership` | `-o` | | Ownership form (repeatable) |
-| `--bedrooms-min` | `-b` | | Minimum bedrooms (finn.no caps this at 5+) |
+| `--bedrooms-min` | `-b` | | At least this many bedrooms: 3 means 3+, as on finn.no, which has no maximum or exact count and caps the filter at 5+ |
 | `--area-min` | | | Minimum living area (m²) |
 | `--location` | `-l` | | County or location code |
 | `--sort` | `-s` | `newest` | `newest`, `oldest`, `price-asc`, `price-desc`, `area-asc`, `area-desc` |
