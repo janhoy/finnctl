@@ -45,17 +45,26 @@ finnctl torget search sykkel --sort price-asc --price-max 2000
 finnctl torget search barnevogn --location Bergen
 finnctl torget search sofa --sort distance            # nearest to you (IP-based location)
 finnctl torget search lego --page 2 --plain | grep -i "star wars"
+finnctl torget search '("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)' \
+    --condition good --seller private --json   # used, private sellers only
+finnctl torget search barnesykkel --type free --location Bergen
 ```
+
+The query goes to finn.no's search engine as is, so it understands `"quoted phrases"`, `(parentheses)` and `AND` / `OR` / `NOT` in upper case. Sellers spell things differently ("128 gb", "128GB", "15pro"), so `OR` the variants together. Be careful with `NOT`: it also matches an ad's structured fields. An iPhone ad whose model field is "iPhone 15/Plus/Pro/Max" disappears with `NOT max`, even when it is a plain 15 Pro.
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
 | `--price-min` | | | Minimum price |
 | `--price-max` | | | Maximum price |
 | `--location` | `-l` | | County, city or location code |
+| `--condition` | `-c` | | `new`, `like-new`, `good` (Pent brukt), `used` (Godt brukt), `needs-repair`. Repeat for several. |
+| `--seller` | | | `private` or `dealer` |
+| `--type` | | | `sale`, `free` (Gis bort) or `wanted` (Ønskes kjøpt) |
 | `--sort` | `-s` | `newest` | `newest`, `oldest`, `relevance`, `price-asc`, `price-desc`, `distance` |
 | `--limit` | `-n` | 20 | Number of results to show |
 | `--page` | `-p` | 1 | Page number |
 | `--plain` | | | One ad per line: `price  location  title` |
+| `--json` | | | The result as JSON, with each ad's `seller`, `published` and `sold` |
 
 A price of `Gratis` means the item is given away.
 

@@ -46,6 +46,9 @@ T = TypeVar("T")
 # ── enums (kept in step with the core maps; see tests/test_mcp_server.py) ─────
 
 TorgetSort = Literal["newest", "oldest", "relevance", "price-asc", "price-desc", "distance"]
+TorgetCondition = Literal["new", "like-new", "good", "used", "needs-repair"]
+TorgetSeller = Literal["private", "dealer"]
+TorgetTradeType = Literal["sale", "free", "wanted"]
 HomesSort = Literal["newest", "oldest", "price-asc", "price-desc", "area-asc", "area-desc"]
 LettingsSort = Literal["newest", "price-asc", "price-desc", "area-asc", "area-desc", "relevance"]
 HomesPropertyType = Literal["enebolig", "hus", "tomannsbolig", "leilighet", "rekkehus", "garasje"]
@@ -67,7 +70,10 @@ Location = Annotated[
     )),
 ]
 Page = Annotated[int, Field(ge=1, le=50, description="Result page (1-based). See last_page in the result.")]
-Limit = Annotated[int, Field(ge=1, le=50, description="Maximum ads to return from the page.")]
+Limit = Annotated[int, Field(ge=1, le=100, description=(
+    "Maximum ads to return from the page. A finn.no page holds 50-53 ads; "
+    "use 100 to get the whole page when reading every page."
+))]
 PriceMin = Annotated[int | None, Field(ge=0, description="Minimum price in NOK.")]
 PriceMax = Annotated[int | None, Field(ge=0, description="Maximum price in NOK.")]
 IdOrName = Annotated[
@@ -194,13 +200,27 @@ def _register_search_tools(mcp: FastMCP) -> None:
     @mcp.tool(title="Search Torget", annotations=READ)
     async def search_torget(
         ctx: Context,
-        query: Annotated[str, Field(min_length=1, description="Search words, e.g. 'barnesykkel 20 tommer'.")],
+        query: Annotated[str, Field(min_length=1, description=(
+            "Search words, e.g. 'barnesykkel 20 tommer'. Supports Solr-style syntax: "
+            "\"quoted phrases\", (parentheses), AND / OR / NOT in upper case. "
+            "Sellers write the same thing in different ways, so cover the variants: "
+            "'(\"iphone 15 pro\" OR \"iphone 15pro\") AND (\"128 gb\" OR 128gb)'."
+        ))],
         sort: TorgetSort = "newest",
         price_min: PriceMin = None,
         price_max: PriceMax = None,
         location: Annotated[str | None, Field(description=(
             "County or city name (e.g. 'Oslo', 'Trondheim'), or a finn.no location code. "
             "Unknown place names are geocoded and results sorted by distance from them."
+        ))] = None,
+        condition: Annotated[list[TorgetCondition] | None, Field(description=(
+            "Only ads in any of these conditions: new (Helt ny, unopened), like-new (Som ny), "
+            "good (Pent brukt - i god stand), used (Godt brukt - visibly used), "
+            "needs-repair (Må fikses)."
+        ))] = None,
+        seller: Annotated[TorgetSeller | None, Field(description="Only private sellers or only dealers.")] = None,
+        trade_type: Annotated[TorgetTradeType | None, Field(description=(
+            "sale (Til salgs), free (Gis bort) or wanted (Ønskes kjøpt: people who want to buy)."
         ))] = None,
         page: Page = 1,
         limit: Limit = 20,
@@ -209,6 +229,13 @@ def _register_search_tools(mcp: FastMCP) -> None:
 
         Price 0 means the item is given away for free. sort='distance' without a
         location sorts by distance from this machine's approximate (IP) location.
+
+        NOT also matches an ad's structured fields: an ad whose model field is
+        "iPhone 15/Plus/Pro/Max" is dropped by 'NOT max', so filter titles
+        afterwards instead of excluding broad words. Each ad has seller
+        ('private'/'dealer'), published (ISO time) and sold; sold ads stay listed
+        for a while. For price analysis, fetch every page (see last_page) with
+        limit=100.
         """
         finn = _finn(ctx)
         coords = None
@@ -217,6 +244,7 @@ def _register_search_tools(mcp: FastMCP) -> None:
         result = await _call(
             TorgetClient(finn).search, query, sort=sort, page=page,
             price_min=price_min, price_max=price_max, location=location, coords=coords,
+            condition=condition, seller=seller, trade_type=trade_type,
         )
         return _limited(result, limit)
 

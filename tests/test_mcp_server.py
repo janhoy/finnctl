@@ -101,6 +101,43 @@ def test_literals_match_core_maps():
     assert set(get_args(server.LettingsPropertyType)) == set(lettings.PROPERTY_TYPES)
     assert set(get_args(server.Ownership)) == set(realestate.OWNERSHIP_TYPES)
     assert set(get_args(server.AdState)) == set(my_items.STATE_MAP)
+    assert set(get_args(server.TorgetCondition)) == set(torget.CONDITION_FILTER)
+    assert set(get_args(server.TorgetSeller)) == set(torget.SELLER_FILTER)
+    assert set(get_args(server.TorgetTradeType)) == set(torget.TRADE_TYPE_FILTER)
+
+
+@pytest.mark.anyio
+async def test_search_torget_passes_filters_to_core(monkeypatch):
+    seen = {}
+
+    def fake_search(self, query, **kw):
+        seen.update(kw, query=query)
+        from finnctl.client import SearchAd, SearchResult
+        return SearchResult(ads=[SearchAd(id="1", title="t", url="u", price=5000, seller="private")], total=1)
+
+    monkeypatch.setattr(torget.TorgetClient, "search", fake_search)
+    result = await _call("search_torget", {
+        "query": '"iphone 15 pro" AND (128gb OR "128 gb")',
+        "condition": ["good", "like-new"], "seller": "private", "trade_type": "sale",
+    })
+    assert not result.isError
+    assert seen["query"] == '"iphone 15 pro" AND (128gb OR "128 gb")'
+    assert (seen["condition"], seen["seller"], seen["trade_type"]) == (["good", "like-new"], "private", "sale")
+    ad = result.structuredContent["ads"][0]
+    assert (ad["seller"], ad["sold"]) == ("private", False)
+
+
+@pytest.mark.anyio
+async def test_limit_covers_a_whole_finn_page():
+    """Torget pages hold 53 ads; a lower cap would hide some of them on every page."""
+    schema = (await _tools())["search_torget"].inputSchema["properties"]["limit"]
+    assert schema["maximum"] >= 53
+
+
+@pytest.mark.anyio
+async def test_search_torget_rejects_unknown_condition():
+    result = await _call("search_torget", {"query": "x", "condition": ["mint"]})
+    assert result.isError
 
 
 # ── tool calls ────────────────────────────────────────────────────────────────

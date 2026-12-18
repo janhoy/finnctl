@@ -133,3 +133,25 @@ def test_refresh_identity_without_save_does_not_write(monkeypatch):
     monkeypatch.setattr(auth, "save_session", lambda s: pytest.fail("must not save"))
     s = auth.refresh_identity(Session(cookie="c=1"), save=False)
     assert (s.login_id, s.email) == (1, "a@b")
+
+
+def test_torget_search_cli_passes_filters(monkeypatch):
+    from typer import testing as typer_testing
+
+    from finnctl.client import SearchAd, SearchResult
+    from finnctl.main import app
+    from finnctl.marketplaces import torget
+
+    seen = {}
+
+    def fake_search(self, query, **kw):
+        seen.update(kw)
+        return SearchResult(ads=[SearchAd(id="1", title="Stol", url="u", price=10, seller="private")], total=1)
+
+    monkeypatch.setattr(torget.TorgetClient, "search", fake_search)
+    result = typer_testing.CliRunner().invoke(
+        app, ["torget", "search", "stol", "-c", "good", "-c", "used", "--seller", "private", "--json"])
+    assert result.exit_code == 0, result.output
+    assert seen["condition"] == ["good", "used"]
+    assert seen["seller"] == "private"
+    assert '"seller": "private"' in result.output

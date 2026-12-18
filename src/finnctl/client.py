@@ -75,6 +75,9 @@ class SearchAd:
     condition: str | None = None     # only from the HTML fallback; the JSON API has none
     image_url: str | None = None
     trade_type: str | None = None    # "Til salgs", "Gis bort", "Ønskes kjøpt" (wanted!), …
+    seller: str | None = None        # "private" or "dealer" (JSON API only)
+    published: str | None = None     # ISO 8601, UTC (JSON API only)
+    sold: bool = False               # sold ads stay in the results for a while
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -90,3 +90,36 @@ def test_search_falls_back_to_json_ld_page():
     assert [c[0] for c in stub.calls] == [SEARCH_API_PATH, SEARCH_PATH]
     assert result.total == 7
     assert [(a.id, a.price) for a in result.ads] == [("77", 100)]
+
+
+def test_search_filters_map_to_finn_values():
+    stub = _StubFinn(api=_api([]))
+    TorgetClient(stub).search("x", condition=["good", "like-new"], seller="private", trade_type="wanted")
+    params = stub.calls[0][1]
+    assert params["condition"] == ["3", "2"]
+    assert params["dealer_segment"] == "1"
+    assert params["trade_type"] == "3"
+
+
+def test_search_rejects_unknown_filter_values():
+    import pytest
+    stub = _StubFinn(api=_api([]))
+    with pytest.raises(ValueError, match="condition"):
+        TorgetClient(stub).search("x", condition=["mint"])
+    with pytest.raises(ValueError, match="seller"):
+        TorgetClient(stub).search("x", seller="shop")
+    assert stub.calls == []
+
+
+def test_doc_seller_published_and_sold():
+    docs = [
+        _doc(1, 100, flags=["private", "sold"], timestamp=1797619039000),
+        _doc(2, 200, flags=["retailer"]),
+        _doc(3, 300),
+    ]
+    ads = TorgetClient(_StubFinn(api=_api(docs))).search("x").ads
+    assert (ads[0].seller, ads[0].sold) == ("private", True)
+    assert ads[0].published.startswith("2026-12-")
+    assert ads[0].published.endswith("+00:00")
+    assert (ads[1].seller, ads[1].sold, ads[1].published) == ("dealer", False, None)
+    assert ads[2].seller is None

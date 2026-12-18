@@ -67,7 +67,7 @@ npx @modelcontextprotocol/inspector uv run --directory /path/to/finnctl --extra 
 
 | Tool | What it does | Needs login |
 |------|--------------|:-----------:|
-| `search_torget` | Search Torget (second-hand goods) by keywords, price, location and sort order | |
+| `search_torget` | Search Torget (second-hand goods) by keywords (with phrases and AND / OR / NOT), price, location, condition, private or dealer seller, ad type and sort order | |
 | `search_homes_for_sale` | Search homes for sale by type, ownership form, bedrooms, area, price and location | |
 | `search_homes_for_rent` | Search homes for rent. The price is the monthly rent. | |
 | `get_listing` | Full details of any public ad by finnkode: description, key facts, facilities, viewings, address, coordinates and images | |
@@ -98,7 +98,7 @@ Without `--allow-write`, these tools are not registered at all, so an agent cann
 
 - Filters such as sort order, property types, ownership forms and ad states are fixed choices in each tool's input schema. Agents see the valid values without guessing.
 - Locations work as in the CLI: a county name or a finn.no location code. See [CLI: locations](cli.md#locations).
-- Search tools take `page` and `limit` (at most 50 per call). Results include `total` and `last_page`, so an agent can page through.
+- Search tools take `page` and `limit` (up to 100 per call; a finn.no page holds 50-53 ads). Results include `total` and `last_page`, so an agent can page through.
 - Every tool returns structured content with an output schema: the library's dataclasses (`HomeSearchResult`, `Listing`, `MyAdsResult`, …) as JSON.
 - Errors come back as tool errors with a message the agent can act on. Examples: "No finn.no ad with finnkode 123", "Not logged in … ask the user to run `finnctl login`", "finn.no returned HTTP 503".
 
@@ -125,6 +125,10 @@ The agent calls `search_homes_for_rent` with `property_types=["leilighet"]`, `be
 > I have 5 million. Compare freehold terraced houses in Akershus with flats in Oslo: what do I get for the money?
 
 > Is anyone giving away a children's bike in Bergen? Size 20".
+
+> I'm selling an iPhone 15 Pro 128 GB in good condition. What do private sellers ask for one in "Pent brukt" condition?
+
+The agent calls `search_torget` with `query='("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)'`, `condition=["good"]`, `seller="private"` and `limit=100` (a whole page), and reads every page up to `last_page`. It drops Max and Plus models by title, and sold ads, then works out the price spread.
 
 > Summarize ad 482706095: total monthly cost (shared costs plus loan on the collective debt), what's included, and red flags in the description.
 
