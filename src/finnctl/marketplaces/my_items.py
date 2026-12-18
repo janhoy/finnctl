@@ -8,9 +8,9 @@ finn.no My Ads SPA calls. Requires an authenticated session (cookie).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from ..auth import Session
+from ..auth import Session, check_authenticated, check_finn_id
 from ..client import FinnClient
 
 MY_ITEMS_API = "/my-items/api/summary"
@@ -52,12 +52,22 @@ class MyAd:
     image_url: str | None = None
     updated: str | None = None  # ISO-8601 date string, e.g. "2026-05-07T01:11:14+02:00"
 
+    def to_dict(self) -> dict:
+        return asdict(self)
+
 
 @dataclass
 class MyAdsResult:
     ads: list[MyAd] = field(default_factory=list)
     total: int = 0
     facets: dict[str, int] = field(default_factory=dict)  # facet name → count
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "facets": dict(self.facets),
+            "ads": [a.to_dict() for a in self.ads],
+        }
 
 
 class MyItemsClient:
@@ -96,6 +106,7 @@ class MyItemsClient:
                 headers=self._session.auth_header(),
                 params={"limit": self.PAGE_SIZE, "offset": offset, "facet": facet},
             )
+            check_authenticated(resp)
             resp.raise_for_status()
             data = resp.json()
 
@@ -163,11 +174,13 @@ def fetch_ad_state(finn: FinnClient, session: Session, finn_id: str) -> str:
 
     Calls /my-items/api/single?adId=<id>. Raises ValueError if not found.
     """
+    finn_id = check_finn_id(finn_id)
     resp = finn._http.get(
         "/my-items/api/single",
         headers=session.auth_header(),
         params={"adId": finn_id},
     )
+    check_authenticated(resp)
     resp.raise_for_status()
     data = resp.json()
     state_type = data.get("state", {}).get("type")

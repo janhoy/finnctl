@@ -5,6 +5,7 @@ import typer
 from .commands import ads as ads_cmd
 from .commands import auth as auth_cmd
 from .commands import lettings as lettings_cmd
+from .commands import listing as listing_cmd
 from .commands import realestate as realestate_cmd
 from .commands import torget as torget_cmd
 
@@ -26,6 +27,9 @@ app.add_typer(auth_cmd.app, name="auth")
 app.command("login")(auth_cmd.login)
 app.command("logout")(auth_cmd.logout)
 app.command("whoami")(auth_cmd.whoami)
+
+# Full details of any public ad, across marketplaces: `finnctl ad <finnkode>`
+app.command("ad")(listing_cmd.ad)
 
 
 def main() -> None:

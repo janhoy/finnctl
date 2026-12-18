@@ -1,15 +1,23 @@
 """CLI commands for finn.no Torget (general marketplace)."""
 
+import json
 from typing import Annotated
 
 import typer
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
 from ..client import FinnClient
-from ..marketplaces.torget import SORT_MAP, TorgetClient
+from ..marketplaces.torget import (
+    CONDITION_FILTER,
+    SELLER_FILTER,
+    SORT_MAP,
+    TRADE_TYPE_FILTER,
+    TorgetClient,
+)
 
 app = typer.Typer(help="finn.no Torget — second-hand general marketplace.")
 console = Console()
@@ -22,11 +30,11 @@ app.add_typer(_ads_app, name="ads")
 
 @_ads_app.command("list")
 def torget_ads_list(
-    plain: Annotated[bool, typer.Option("--plain", help="Enkel tekstutskrift")] = False,
+    state: Annotated[str, typer.Option("--state", "-s", help="active, all, rejected, expired, done")] = "active",
 ) -> None:
     """List egne annonser på Torget."""
     from .ads import ads_list
-    ads_list(marketplace="torget", plain=plain)
+    ads_list(marketplace="torget", state=state)
 
 SORT_HELP = (
     "Sort order. Options: newest (default), oldest, relevance, "
@@ -62,9 +70,28 @@ def search(
             ),
         ),
     ] = None,
+    condition: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--condition", "-c",
+            help=f"Only this condition; repeat for several. Options: {', '.join(CONDITION_FILTER)}",
+        ),
+    ] = None,
+    seller: Annotated[
+        str | None, typer.Option("--seller", help=f"Only {' or '.join(SELLER_FILTER)} sellers")
+    ] = None,
+    trade_type: Annotated[
+        str | None,
+        typer.Option("--type", help=f"Ad type. Options: {', '.join(TRADE_TYPE_FILTER)}"),
+    ] = None,
     plain: Annotated[bool, typer.Option("--plain", help="Plain text output, one ad per line (pipe-friendly)")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Output the result as JSON")] = False,
 ) -> None:
-    """Search for ads on Torget."""
+    """Search for ads on Torget.
+
+    The query supports quoted phrases, parentheses and AND / OR / NOT, e.g.
+    '("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)'.
+    """
     if sort not in SORT_MAP:
         err.print(
             f"[red]Unknown sort value:[/red] {sort!r}. "
@@ -96,12 +123,19 @@ def search(
                 price_max=price_max,
                 location=location,
                 coords=coords,
+                condition=condition,
+                seller=seller,
+                trade_type=trade_type,
             )
         except Exception as e:
             err.print(f"[red]Error:[/red] {e}")
             raise typer.Exit(1)
 
     ads = result.ads[:limit]
+
+    if as_json:
+        print(json.dumps({**result.to_dict(), "ads": [a.to_dict() for a in ads]}, ensure_ascii=False, indent=2))
+        return
 
     if not ads:
         console.print("No results found.")
@@ -120,11 +154,17 @@ def search(
             filters.append(f"fra {price_min:,} kr".replace(",", "\u202f"))
         if price_max is not None:
             filters.append(f"til {price_max:,} kr".replace(",", "\u202f"))
-        filter_str = f"  [{', '.join(filters)}]" if filters else ""
+        if condition:
+            filters.append("tilstand: " + "/".join(condition))
+        if seller:
+            filters.append(f"selger: {seller}")
+        if trade_type:
+            filters.append(f"type: {trade_type}")
+        filter_str = escape(f"  [{', '.join(filters)}]") if filters else ""
 
         total_str = f"{result.total:,}".replace(",", "\u202f") if result.total else "?"
         console.print(
-            f"\n[bold]Torget:[/bold] [cyan]{query}[/cyan]{filter_str} — "
+            f"\n[bold]Torget:[/bold] [cyan]{escape(query)}[/cyan]{filter_str} — "
             f"viser {len(ads)} av {total_str} treff (side {page})\n"
         )
 

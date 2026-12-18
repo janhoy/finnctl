@@ -19,7 +19,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
       - name: Sync dependencies
-        run: uv sync --group dev --extra cli
+        run: uv sync --group dev --extra cli --extra mcp
       - name: Ruff lint
         run: uv run ruff check .
 
@@ -37,6 +37,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Sync dependencies
-        run: uv sync --group dev --extra cli
+        run: uv sync --group dev --extra cli --extra mcp
       - name: Run pytest
         run: uv run pytest -q

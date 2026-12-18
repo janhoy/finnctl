@@ -6,7 +6,6 @@ import sys
 import webbrowser
 from pathlib import Path
 
-import httpx
 import typer
 from rich.console import Console
 
@@ -15,7 +14,10 @@ from ..auth import (
     Session,
     clear_session,
     load_session,
+    refresh_identity,
     save_session,
+    session_from_cookie,
+    validate_cookie,
 )
 
 app = typer.Typer(help="Log in/out of finn.no.")
@@ -144,36 +146,6 @@ def _extract_browser_cookies() -> str | None:
     return None
 
 
-def _validate_cookie(cookie: str) -> bool:
-    """Return True if the cookie gives an authenticated response from finn.no."""
-    try:
-        r = httpx.get(
-            "https://www.finn.no/frontpage-layout-v2/podium-resource/header/api",
-            headers={"Cookie": cookie, "User-Agent": "finnctl/0.1"},
-            timeout=httpx.Timeout(8.0),
-            follow_redirects=False,
-        )
-        return r.status_code == 200 and bool(r.json().get("loginId"))
-    except Exception:
-        return False
-
-
-def _identity_from_cookie(cookie: str) -> dict:
-    """Fetch loginId / spidId / email from finn.no's header API."""
-    try:
-        r = httpx.get(
-            "https://www.finn.no/frontpage-layout-v2/podium-resource/header/api",
-            headers={"Cookie": cookie, "User-Agent": "finnctl/0.1"},
-            timeout=httpx.Timeout(8.0),
-            follow_redirects=False,
-        )
-        if r.status_code == 200:
-            return r.json()
-    except Exception:
-        pass
-    return {}
-
-
 # ── Interactive fallback ──────────────────────────────────────────────────────
 
 def _prompt_cookie() -> str:
@@ -201,8 +173,7 @@ def login(
     """Log in to finn.no — reads session from your default browser, or falls back to cookie paste."""
     existing = load_session()
     if existing and not force:
-        who = existing.email or (f"loginId {existing.login_id}" if existing.login_id else "unknown")
-        console.print(f"[green]Already logged in[/green] as {who}.")
+        console.print(f"[green]Already logged in[/green] as {existing.display_name}.")
         console.print("Run [bold]finnctl logout[/bold] to log out, or [bold]finnctl login --force[/bold] to re-authenticate.")
         raise typer.Exit(0)
 
@@ -214,17 +185,10 @@ def login(
     )
     cookie = _extract_browser_cookies()
 
-    if cookie and _validate_cookie(cookie):
-        identity = _identity_from_cookie(cookie)
-        session = Session(
-            cookie=cookie,
-            login_id=identity.get("loginId"),
-            spid_id=identity.get("spidId"),
-            email=identity.get("email") or identity.get("displayName"),
-        )
+    if cookie and validate_cookie(cookie):
+        session = session_from_cookie(cookie)
         save_session(session)
-        who = session.email or (f"loginId {session.login_id}" if session.login_id else "unknown")
-        console.print(f"[green]Logged in[/green] as {who} (from browser session).")
+        console.print(f"[green]Logged in[/green] as {session.display_name} (from browser session).")
         return
 
     if cookie:
@@ -253,8 +217,7 @@ def logout() -> None:
         console.print("Not logged in.")
         raise typer.Exit(0)
     clear_session()
-    who = session.email or (f"loginId {session.login_id}" if session.login_id else "unknown")
-    console.print(f"Logged out ({who}).")
+    console.print(f"Logged out ({session.display_name}).")
 
 
 @app.command()
@@ -265,13 +228,7 @@ def whoami() -> None:
         console.print("[yellow]Not logged in.[/yellow] Run [bold]finnctl login[/bold].")
         raise typer.Exit(1)
 
-    if not session.login_id:
-        identity = _identity_from_cookie(session.cookie)
-        if identity.get("loginId"):
-            session.login_id = identity.get("loginId")
-            session.spid_id = identity.get("spidId")
-            session.email = identity.get("email") or identity.get("displayName")
-            save_session(session)
+    session = refresh_identity(session)
 
     console.print(f"Email:   {session.email or '–'}")
     console.print(f"LoginId: {session.login_id or '–'}")

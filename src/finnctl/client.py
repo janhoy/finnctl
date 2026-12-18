@@ -1,12 +1,17 @@
 """Generic finn.no HTTP client — handles all low-level HTTP traffic."""
 
 import json
+import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
+
+from . import turbo_stream
+
+log = logging.getLogger("finnctl")
 
 BASE_URL = "https://www.finn.no"
 
@@ -43,6 +48,15 @@ LOCATION_CODES: dict[str, str] = {
 }
 
 
+class StructuredDataError(RuntimeError):
+    """
+    A structured (JSON / route-data) endpoint did not give the expected data.
+
+    finn.no's JSON sources are internal and undocumented. Callers that have an
+    HTML fallback catch this and fall back to parsing the page.
+    """
+
+
 @dataclass
 class Coordinates:
     lat: float
@@ -58,8 +72,15 @@ class SearchAd:
     price: int | None = None
     currency: str = "NOK"
     location: str | None = None
-    condition: str | None = None
+    condition: str | None = None     # only from the HTML fallback; the JSON API has none
     image_url: str | None = None
+    trade_type: str | None = None    # "Til salgs", "Gis bort", "Ønskes kjøpt" (wanted!), …
+    seller: str | None = None        # "private" or "dealer" (JSON API only)
+    published: str | None = None     # ISO 8601, UTC (JSON API only)
+    sold: bool = False               # sold ads stay in the results for a while
+
+    def to_dict(self) -> dict:
+        return asdict(self)
 
 
 @dataclass
@@ -67,6 +88,15 @@ class SearchResult:
     ads: list[SearchAd] = field(default_factory=list)
     total: int = 0
     page: int = 1
+    last_page: int | None = None   # known when results came from structured data
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "page": self.page,
+            "last_page": self.last_page,
+            "ads": [a.to_dict() for a in self.ads],
+        }
 
 
 class FinnClient:
@@ -83,10 +113,61 @@ class FinnClient:
             timeout=timeout,
         )
 
+    def fetch(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        follow_redirects: bool = True,
+    ) -> httpx.Response:
+        """Raw GET. Does not raise on HTTP error status; callers decide."""
+        return self._http.get(path, params=params, follow_redirects=follow_redirects)
+
     def get_page(self, path: str, params: dict[str, Any] | None = None) -> BeautifulSoup:
         response = self._http.get(path, params=params)
         response.raise_for_status()
         return BeautifulSoup(response.text, "html.parser")
+
+    def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """GET a JSON endpoint. Raises StructuredDataError unless it returns JSON."""
+        response = self._http.get(path, params=params)
+        ctype = response.headers.get("content-type", "")
+        if response.status_code != 200 or "json" not in ctype:
+            raise StructuredDataError(
+                f"{path}: expected JSON, got HTTP {response.status_code} ({ctype or 'no content-type'})"
+            )
+        try:
+            return response.json()
+        except ValueError as e:
+            raise StructuredDataError(f"{path}: invalid JSON: {e}") from e
+
+    def get_route_data(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """
+        Fetch a React Router page's loader data via its ``<path>.data`` twin.
+
+        Returns ``{route_id: loader_data}``, e.g.
+        ``{"routes/realestate/item/homes-ad": {"adId": …, "objectData": …}, …}``.
+        Raises StructuredDataError if the endpoint is missing or undecodable.
+        """
+        data_path = path + ".data"
+        response = self._http.get(data_path, params=params)
+        ctype = response.headers.get("content-type", "")
+        if response.status_code != 200 or "x-script" not in ctype:
+            raise StructuredDataError(
+                f"{data_path}: expected route data, got HTTP {response.status_code} "
+                f"({ctype or 'no content-type'})"
+            )
+        try:
+            decoded = turbo_stream.decode(response.text)
+        except turbo_stream.TurboStreamError as e:
+            raise StructuredDataError(f"{data_path}: {e}") from e
+        if not isinstance(decoded, dict):
+            raise StructuredDataError(f"{data_path}: unexpected payload shape")
+        return {
+            route: entry.get("data")
+            for route, entry in decoded.items()
+            if isinstance(entry, dict) and "data" in entry
+        }
 
     def extract_schema_items(self, soup: BeautifulSoup) -> list[dict]:
         """Extract itemListElement entries from schema.org CollectionPage JSON-LD."""

@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
@@ -115,7 +116,7 @@ def search(
     ads = result.ads[:limit]
 
     if json_out:
-        payload = {"total": result.total, "page": result.page, "ads": [a.to_dict() for a in ads]}
+        payload = {**result.to_dict(), "ads": [a.to_dict() for a in ads]}
         print(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
         raise typer.Exit(0)
 
@@ -149,7 +150,7 @@ def search(
         filters.append(f"til {_price_str(price_max)}")
     if location:
         filters.append(f"sted: {location}")
-    filter_str = f"  [{', '.join(filters)}]" if filters else ""
+    filter_str = escape(f"  [{', '.join(filters)}]") if filters else ""
 
     total_str = f"{result.total:,}".replace(",", " ") if result.total else "?"
     console.print(

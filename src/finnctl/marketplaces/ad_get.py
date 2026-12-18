@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 
-from ..auth import Session
+from ..auth import Session, check_authenticated, check_finn_id
 from ..client import FinnClient
 
 EDIT_BASE = "/recommerce/create"
@@ -26,10 +26,12 @@ def fetch_ad_payload(finn: FinnClient, session: Session, finn_id: str) -> dict:
 
     Raises ValueError if the ad cannot be fetched or parsed.
     """
+    finn_id = check_finn_id(finn_id)
     resp = finn._http.get(
         f"{EDIT_BASE}/{finn_id}",
         headers=session.auth_header(),
     )
+    check_authenticated(resp)
     resp.raise_for_status()
     return _extract_payload(resp.text, finn_id)
 
