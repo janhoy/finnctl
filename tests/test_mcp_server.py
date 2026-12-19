@@ -32,7 +32,7 @@ READ_TOOLS = {
     "list_my_ad_images",
 }
 WRITE_TOOLS = {"pause_ad", "push_ad", "republish_ad", "delete_cached_ad", "create_draft_torget_ad",
-               "edit_my_ad_images"}
+               "edit_my_ad_images", "edit_my_ad"}
 
 
 @pytest.fixture
@@ -301,3 +301,22 @@ async def test_edit_my_ad_images_passes_positions_and_live(monkeypatch):
     assert not result.isError
     assert (seen["finn_id"], seen["remove"], seen["order"], seen["live"]) == ("5", [2], [3, 1], True)
     assert result.structuredContent["live"] is True
+
+
+@pytest.mark.anyio
+async def test_edit_my_ad_passes_fields_and_live(monkeypatch):
+    from finnctl.marketplaces.ad_edit import AdEdit
+    seen = {}
+
+    def fake_edit(finn, session, finn_id, **kw):
+        seen.update(kw, finn_id=finn_id)
+        return AdEdit(finn_id=finn_id, state="edit", edit_url="u", title="t", price=100,
+                      changes={"price": {"from": 150, "to": 100}}, changed=True, live=True)
+
+    monkeypatch.setattr(server, "edit_ad", fake_edit)
+    monkeypatch.setattr(server.auth, "load_session", lambda: auth.Session(cookie="c=1"))
+    result = await _call("edit_my_ad", {"finn_id": "5", "price": 100, "live": True}, allow_write=True)
+    assert not result.isError
+    assert (seen["finn_id"], seen["price"], seen["title"], seen["live"]) == ("5", 100, None, True)
+    assert result.structuredContent["changes"] == {"price": {"from": 150, "to": 100}}
+    assert result.structuredContent["changed"] is True

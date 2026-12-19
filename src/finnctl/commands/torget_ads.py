@@ -1,4 +1,4 @@
-"""CLI: create Torget draft ads, and manage the images of your Torget ads."""
+"""CLI: create Torget draft ads, and edit the text, price and images of your Torget ads."""
 
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from rich.markup import escape
 from ..auth import SessionExpiredError
 from ..client import FinnClient
 from ..marketplaces.ad_create import CONDITIONS, TRADE_TYPES, create_draft_ad
+from ..marketplaces.ad_edit import edit_ad
 from ..marketplaces.ad_images import AdImages, edit_ad_images, list_ad_images
 
 console = Console()
@@ -180,4 +181,61 @@ def _print_images(result: AdImages, changing: bool) -> None:
     for img in result.images:
         size = f"{img.width}×{img.height}" if img.width and img.height else ""
         console.print(f"  {img.position:>2}  {size:<11} [link={img.url}]{img.uri}[/link]")
+    console.print(f"\nEdit page: [link={result.edit_url}]{result.edit_url}[/link]")
+
+
+def edit(
+    finn_id: Annotated[str, typer.Argument(help="The finn ID of one of your Torget ads")],
+    title: Annotated[str | None, typer.Option("--title", "-t", help="New title")] = None,
+    description: Annotated[str | None, typer.Option("--description", "-d", help="New description")] = None,
+    description_file: Annotated[Path | None, typer.Option(
+        "--description-file", "-f", help="Read the new description from a file ('-' for stdin)", allow_dash=True,
+    )] = None,
+    price: Annotated[int | None, typer.Option("--price", "-p", min=0, help="New price in NOK")] = None,
+    live: Annotated[bool, typer.Option(
+        "--live", help="Allow changing a published ad. The change is visible at once.",
+    )] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Output the result as JSON")] = False,
+) -> None:
+    """Change the title, description or price of one of your Torget ads.
+
+    Only the fields you give change. A draft (new or expired ad) is saved without
+    publishing; a published ad needs --live, and the change is visible at once.
+
+    \b
+    Examples:
+      finnctl torget ads edit 123456789 --price 100 --live
+      finnctl torget ads edit 123456789 -t "Ny tittel" -f tekst.txt --live
+    """
+    if description is not None and description_file is not None:
+        err.print("[red]Give --description or --description-file, not both[/red]")
+        raise typer.Exit(1)
+    if description_file is not None:
+        import sys
+        description = sys.stdin.read() if str(description_file) == "-" else description_file.read_text()
+    if title is None and description is None and price is None:
+        err.print("[red]Nothing to change: give --title, --description(-file) or --price[/red]")
+        raise typer.Exit(1)
+    session = _session()
+    with FinnClient() as finn:
+        try:
+            result = edit_ad(
+                finn, session, finn_id, title=title, description=description, price=price, live=live,
+                progress=None if as_json else (lambda m: console.print(f"[dim]{escape(m)}[/dim]")),
+            )
+        except Exception as e:  # noqa: BLE001 - shown to the user
+            _fail(e)
+    if as_json:
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+        return
+    if not result.changed:
+        console.print("Nothing to change: the ad already has these values.")
+        return
+    where = "on the published ad" if result.live else "in the draft (not published)"
+    console.print(f"\n[green]Saved {where}:[/green]")
+    for name, change in result.changes.items():
+        if name == "description":
+            console.print(f"  description: {len(change['from'] or '')} → {len(change['to'])} characters")
+        else:
+            console.print(f"  {name}: {escape(str(change['from']))} → {escape(str(change['to']))}")
     console.print(f"\nEdit page: [link={result.edit_url}]{result.edit_url}[/link]")

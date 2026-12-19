@@ -32,6 +32,7 @@ from ..client import FinnClient, SearchResult
 from ..marketplaces import ad_put
 from ..marketplaces.ad_cache import AdCache
 from ..marketplaces.ad_create import DraftResult, create_draft_ad
+from ..marketplaces.ad_edit import AdEdit, edit_ad
 from ..marketplaces.ad_get import fetch_ad_payload, image_uris, marketplace_from_payload
 from ..marketplaces.ad_images import AdImages, edit_ad_images, list_ad_images
 from ..marketplaces.ad_republish import RepublishResult, republish_ad
@@ -105,8 +106,9 @@ WRITE_NOTE = """
   leave the ad as a draft and return an edit URL the user must open to publish.
 - create_draft_torget_ad makes a new Torget ad as an unpublished draft, with images
   from local files. Only the user can publish it, from the returned edit URL.
-- edit_my_ad_images adds, removes and reorders an ad's images. On a published ad
-  it needs live=true and changes the live ad at once.
+- edit_my_ad changes an ad's title, description or price, and edit_my_ad_images adds,
+  removes and reorders its images. On a published ad both need live=true and change
+  the live ad at once. Use these, not push_ad, to change a published Torget ad.
 """
 
 READ_ONLY_NOTE = """
@@ -481,6 +483,36 @@ def _register_write_tools(mcp: FastMCP) -> None:
         """
         session = _session()
         return await _call(republish_ad, _finn(ctx), session, id_or_name, name=name, price=price)
+
+    @mcp.tool(
+        title="Edit my ad",
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True),
+    )
+    async def edit_my_ad(
+        ctx: Context,
+        finn_id: Annotated[str, Field(pattern=r"^\d+$", description="The finn ID of one of the user's own Torget ads.")],
+        title: Annotated[str | None, Field(min_length=1, max_length=120, description="New title.")] = None,
+        description: Annotated[str | None, Field(min_length=1, description=(
+            "New ad text, replacing the whole description. Plain text; blank lines separate paragraphs."
+        ))] = None,
+        price: Annotated[int | None, Field(ge=0, description="New price in NOK (ads for sale only).")] = None,
+        live: Annotated[bool, Field(description=(
+            "Required for a published ad (state 'edit'): the change is then visible at once. "
+            "Drafts are saved without publishing either way."
+        ))] = False,
+    ) -> AdEdit:
+        """Change the title, description and/or price of one of the user's Torget ads, in one save.
+
+        Fields left out are kept, as are images, category and condition. The result lists
+        each change as from/to. finn.no validates a published ad's change before it is
+        saved. On a published ad this changes the live ad at once, so get the user's
+        go-ahead and pass live=true. Confirm with the user first.
+        """
+        session = _session()
+        return await _call(
+            edit_ad, _finn(ctx), session, finn_id, title=title, description=description,
+            price=price, live=live, progress=lambda msg: log.info(msg),
+        )
 
     @mcp.tool(
         title="Edit my ad's images",
