@@ -150,8 +150,13 @@ def test_torget_search_cli_passes_filters(monkeypatch):
 
     monkeypatch.setattr(torget.TorgetClient, "search", fake_search)
     result = typer_testing.CliRunner().invoke(
-        app, ["torget", "search", "stol", "-c", "good", "-c", "used", "--seller", "private", "--json"])
+        app, ["torget", "search", "stol", "-c", "good", "--seller", "private", "--json"])
     assert result.exit_code == 0, result.output
-    assert seen["condition"] == ["good", "used"]
+    assert (seen["condition"], seen["condition_only"], seen["trade_type"]) == ("good", None, "offered")
     assert seen["seller"] == "private"
     assert '"seller": "private"' in result.output
+    result = typer_testing.CliRunner().invoke(
+        app, ["torget", "search", "stol", "--condition-only", "good", "--condition-only", "used",
+              "--type", "wanted", "--json"])
+    assert result.exit_code == 0, result.output
+    assert (seen["condition"], seen["condition_only"], seen["trade_type"]) == (None, ["good", "used"], "wanted")

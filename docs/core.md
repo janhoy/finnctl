@@ -61,18 +61,26 @@ with FinnClient() as finn:
 
 | Client | Arguments (all keyword-only except `query`) | Ad type |
 |--------|---------------------------------------------|---------|
-| `TorgetClient` | `query`, `page`, `sort`, `price_min`, `price_max`, `location`, `coords`, `condition`, `seller`, `trade_type` | `SearchAd`: `id`, `title`, `url`, `price`, `currency`, `location`, `trade_type`, `seller`, `published`, `sold`, `image_url`, `condition` |
+| `TorgetClient` | `query`, `page`, `sort`, `price_min`, `price_max`, `location`, `coords`, `condition`, `condition_only`, `seller`, `trade_type` | `SearchAd`: `id`, `title`, `url`, `price`, `currency`, `location`, `trade_type`, `seller`, `published`, `sold`, `image_url`, `condition` |
 | `RealestateClient` | `query`, `page`, `sort`, `price_min`, `price_max`, `property_types`, `ownership_types`, `bedrooms_min`, `area_min`, `location` | `HomeAd`: `id`, `title`, `url`, `price`, `total_price`, `currency`, `location`, `area_m2`, `bedrooms`, `property_type`, `ownership`, `image_url` |
 | `LettingsClient` | same as `RealestateClient`, without `ownership_types` | `RentalAd`: `id`, `title`, `url`, `rent`, `currency`, `location`, `area_m2`, `bedrooms`, `property_type`, `image_url` |
 
 Valid sort keys, property types and ownership forms are the keys of `SORT_MAP`, `PROPERTY_TYPES` and `OWNERSHIP_TYPES` in each marketplace module (`finnctl.marketplaces.torget`, `.realestate`, `.lettings`). Raw finn.no values also pass through: a numeric `property_type` code, or a sort value such as `PRICE_ASC`. An unknown friendly name raises `ValueError`.
 
-Torget's filters take the keys of `CONDITION_FILTER` (`new`, `like-new`, `good`, `used`, `needs-repair`; `condition` is a list, matching any), `SELLER_FILTER` (`private`, `dealer`) and `TRADE_TYPE_FILTER` (`sale`, `free`, `wanted`). Unknown values raise `ValueError`. The Torget `query` is passed to finn.no's search engine as is: it accepts `"phrases"`, parentheses and `AND` / `OR` / `NOT`. `NOT` also matches structured fields, such as a phone's model field "iPhone 15/Plus/Pro/Max".
+Torget's filters, all checked (unknown values raise `ValueError`):
+
+- `condition` is a minimum: one of `CONDITION_FILTER`'s keys, best first `new`, `like-new`, `good`, `used`, `needs-repair`. `condition="good"` finds good, like-new and new items. `conditions_at_least("good")` gives that list.
+- `condition_only` is a list of exactly the conditions to find, e.g. `["good"]`. Give `condition` or `condition_only`, not both.
+- `seller`: `private` or `dealer` (`SELLER_FILTER`).
+- `trade_type`: a `SEARCH_TRADE_TYPES` key. The default, `offered`, finds ads selling or giving away; `sale`, `free`, `wanted` (Ønskes kjøpt) and `all` are the others.
+
+The homes and lettings `bedrooms_min` is a minimum too, like finn.no's own "3+" filter, which has no maximum and stops at 5+.
+ The Torget `query` is passed to finn.no's search engine as is: it accepts `"phrases"`, parentheses and `AND` / `OR` / `NOT`. `NOT` also matches structured fields, such as a phone's model field "iPhone 15/Plus/Pro/Max".
 
 Value conventions:
 
 - `price` / `rent` of `None` means finn.no shows no price, e.g. a "coming for sale" listing.
-- On Torget, `price == 0` means the item is given away. Check `trade_type`: `Ønskes kjøpt` ads are someone *wanting to buy*, not selling. `condition` is only filled in when results came from the HTML fallback; filter on it with the `condition` argument instead. `seller` (`private`/`dealer`), `published` (ISO 8601, UTC) and `sold` come from the JSON API only. Sold ads stay in the results for a while, so leave them out of price comparisons of what is for sale, or use them as a hint of what things sell for.
+- On Torget, `price == 0` means the item is given away. `Ønskes kjøpt` ads, from someone *wanting to buy*, only come with `trade_type="wanted"` or `"all"`. `condition` is only filled in when results came from the HTML fallback; filter on it with the `condition` or `condition_only` argument instead. `seller` (`private`/`dealer`), `published` (ISO 8601, UTC) and `sold` come from the JSON API only. Sold ads stay in the results for a while, so leave them out of price comparisons of what is for sale, or use them as a hint of what things sell for.
 - For new-development projects, `price`, `total_price`, `area_m2` and `bedrooms` are the lowest ("from") values.
 
 #### Locations

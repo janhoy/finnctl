@@ -48,7 +48,7 @@ def search(
         list[str] | None,
         typer.Option("--type", "-t", help=TYPE_HELP),
     ] = None,
-    bedrooms_min: Annotated[int | None, typer.Option("--bedrooms-min", "-b", help="Minimum number of bedrooms")] = None,
+    bedrooms_min: Annotated[int | None, typer.Option("--bedrooms-min", "-b", help="At least this many bedrooms (3 means 3+, as on finn.no; capped at 5+)")] = None,
     area_min: Annotated[int | None, typer.Option("--area-min", help="Minimum living area (m²)")] = None,
     location: Annotated[
         str | None,

@@ -30,6 +30,7 @@ SORT_MAP: dict[str, str] = {
 
 # Search filters: user-friendly names → finn.no filter values (from the API's
 # own filter list, "Tilstand", "Privat/forhandler" and "Type annonse").
+# CONDITION_FILTER is ordered best first: "good or better" is a prefix of it.
 CONDITION_FILTER: dict[str, str] = {
     "new":          "1",  # Helt ny - Uåpnet/med lapp
     "like-new":     "2",  # Som ny - Ikke synlig brukt
@@ -45,6 +46,16 @@ TRADE_TYPE_FILTER: dict[str, str] = {
     "sale":   "1",  # Til salgs
     "free":   "2",  # Gis bort
     "wanted": "3",  # Ønskes kjøpt
+}
+# What a search's trade_type means. The default, "offered", is what someone
+# looking for a thing wants: ads selling it or giving it away, not people
+# wanting to buy one ("Ønskes kjøpt"), which only come with "wanted" or "all".
+SEARCH_TRADE_TYPES: dict[str, list[str]] = {
+    "offered": ["sale", "free"],
+    "sale":    ["sale"],
+    "free":    ["free"],
+    "wanted":  ["wanted"],
+    "all":     [],
 }
 
 CONDITION_MAP = {
@@ -74,16 +85,24 @@ class TorgetClient:
         price_max: int | None = None,
         location: str | None = None,
         coords: Coordinates | None = None,
-        condition: Iterable[str] | None = None,
+        condition: str | None = None,
+        condition_only: Iterable[str] | None = None,
         seller: str | None = None,
-        trade_type: str | None = None,
+        trade_type: str = "offered",
     ) -> SearchResult:
         """Search Torget.
 
         `query` goes to finn.no's search engine as is, so it accepts quoted phrases,
-        parentheses and AND / OR / NOT. `condition` takes any of CONDITION_FILTER's
-        keys (matching any of them), `seller` one of SELLER_FILTER's and
-        `trade_type` one of TRADE_TYPE_FILTER's. Raises ValueError for unknown values.
+        parentheses and AND / OR / NOT.
+
+        `condition` is a minimum: "good" finds good, like-new and new items, which is
+        what "a phone in good condition" usually means. `condition_only` takes a list
+        of CONDITION_FILTER keys and finds exactly those, e.g. ["good"] for "Pent
+        brukt" only. Give one or the other. `seller` takes one of SELLER_FILTER's keys.
+
+        `trade_type` takes a SEARCH_TRADE_TYPES key. The default, "offered", finds ads
+        selling or giving things away; "wanted" ads (people who want to buy) only come
+        with trade_type="wanted" or "all". Raises ValueError for unknown values.
         """
         finn_sort = SORT_MAP.get(sort, sort)  # allow raw finn.no values as fallback
 
@@ -94,12 +113,20 @@ class TorgetClient:
             params["price_from"] = price_min
         if price_max is not None:
             params["price_to"] = price_max
-        if condition:
-            params["condition"] = [_filter_value(CONDITION_FILTER, c, "condition") for c in condition]
+        if condition is not None and not isinstance(condition, str):
+            raise ValueError("condition takes one value (this or better); use condition_only for a list")
+        if condition and condition_only:
+            raise ValueError("Give condition (this or better) or condition_only (exactly these), not both")
+        wanted = conditions_at_least(condition) if condition else list(condition_only or [])
+        if wanted:
+            params["condition"] = [_filter_value(CONDITION_FILTER, c, "condition") for c in wanted]
         if seller:
             params["dealer_segment"] = _filter_value(SELLER_FILTER, seller, "seller")
-        if trade_type:
-            params["trade_type"] = _filter_value(TRADE_TYPE_FILTER, trade_type, "trade_type")
+        types = SEARCH_TRADE_TYPES.get(trade_type or "offered")
+        if types is None:
+            raise ValueError(f"Unknown trade_type {trade_type!r}. Valid: {', '.join(SEARCH_TRADE_TYPES)}")
+        if types:
+            params["trade_type"] = [TRADE_TYPE_FILTER[t] for t in types]
 
         # Location: area code for geographic filtering; coordinates for CLOSEST sort
         if location:
@@ -174,6 +201,14 @@ class TorgetClient:
             )
 
         return SearchResult(ads=ads, total=total, page=page)
+
+
+def conditions_at_least(condition: str) -> list[str]:
+    """`condition` and every better one, e.g. "good" → ["new", "like-new", "good"]."""
+    names = list(CONDITION_FILTER)
+    if condition not in CONDITION_FILTER:
+        raise ValueError(f"Unknown condition {condition!r}. Valid: {', '.join(names)}")
+    return names[: names.index(condition) + 1]
 
 
 def _filter_value(mapping: dict[str, str], key: str, name: str) -> str:

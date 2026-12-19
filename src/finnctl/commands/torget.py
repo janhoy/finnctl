@@ -15,7 +15,6 @@ from ..marketplaces.torget import (
     CONDITION_FILTER,
     SELLER_FILTER,
     SORT_MAP,
-    TRADE_TYPE_FILTER,
     TorgetClient,
 )
 from . import torget_ads
@@ -76,19 +75,32 @@ def search(
         ),
     ] = None,
     condition: Annotated[
-        list[str] | None,
+        str | None,
         typer.Option(
             "--condition", "-c",
-            help=f"Only this condition; repeat for several. Options: {', '.join(CONDITION_FILTER)}",
+            help=(
+                "Minimum condition: this one or better, e.g. 'good' also finds like-new and new. "
+                f"Best first: {', '.join(CONDITION_FILTER)}"
+            ),
+        ),
+    ] = None,
+    condition_only: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--condition-only",
+            help="Exactly this condition, e.g. 'good' for Pent brukt only. Repeat for several.",
         ),
     ] = None,
     seller: Annotated[
         str | None, typer.Option("--seller", help=f"Only {' or '.join(SELLER_FILTER)} sellers")
     ] = None,
     trade_type: Annotated[
-        str | None,
-        typer.Option("--type", help=f"Ad type. Options: {', '.join(TRADE_TYPE_FILTER)}"),
-    ] = None,
+        str,
+        typer.Option("--type", help=(
+            "Ad type: offered (default: for sale or given away), sale, free, "
+            "wanted (Ønskes kjøpt: people who want to buy) or all"
+        )),
+    ] = "offered",
     plain: Annotated[bool, typer.Option("--plain", help="Plain text output, one ad per line (pipe-friendly)")] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Output the result as JSON")] = False,
 ) -> None:
@@ -129,6 +141,7 @@ def search(
                 location=location,
                 coords=coords,
                 condition=condition,
+                condition_only=condition_only,
                 seller=seller,
                 trade_type=trade_type,
             )
@@ -160,10 +173,13 @@ def search(
         if price_max is not None:
             filters.append(f"til {price_max:,} kr".replace(",", "\u202f"))
         if condition:
-            filters.append("tilstand: " + "/".join(condition))
+            best = next(iter(CONDITION_FILTER))
+            filters.append(f"tilstand: {condition}" + ("" if condition == best else " eller bedre"))
+        if condition_only:
+            filters.append("tilstand: " + "/".join(condition_only))
         if seller:
             filters.append(f"selger: {seller}")
-        if trade_type:
+        if trade_type != "offered":
             filters.append(f"type: {trade_type}")
         filter_str = escape(f"  [{', '.join(filters)}]") if filters else ""
 

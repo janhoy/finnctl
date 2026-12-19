@@ -68,6 +68,8 @@ npx @modelcontextprotocol/inspector uv run --directory /path/to/finnctl --extra 
 | Tool | What it does | Needs login |
 |------|--------------|:-----------:|
 | `search_torget` | Search Torget (second-hand goods) by keywords (with phrases and AND / OR / NOT), price, location, condition, private or dealer seller, ad type and sort order | |
+
+The search filters default to what people usually mean. `condition="good"` finds good condition *or better*; `condition_only` gives exactly the listed conditions. `bedrooms_min=3` finds 3 or more bedrooms, as finn.no's own "3+" filter does; finn.no has no exact count. Torget searches leave out "Ønskes kjøpt" ads (people who want to buy) unless `trade_type` is `wanted` or `all`. Other filters, such as `price_max`, narrow the rest.
 | `search_homes_for_sale` | Search homes for sale by type, ownership form, bedrooms, area, price and location | |
 | `search_homes_for_rent` | Search homes for rent. The price is the monthly rent. | |
 | `get_listing` | Full details of any public ad by finnkode: description, key facts, facilities, viewings, address, coordinates and images | |
@@ -131,7 +133,7 @@ The agent calls `search_homes_for_rent` with `property_types=["leilighet"]`, `be
 
 > I'm selling an iPhone 15 Pro 128 GB in good condition. What do private sellers ask for one in "Pent brukt" condition?
 
-The agent calls `search_torget` with `query='("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)'`, `condition=["good"]`, `seller="private"` and `limit=100` (a whole page), and reads every page up to `last_page`. It drops Max and Plus models by title, and sold ads, then works out the price spread.
+The agent calls `search_torget` with `query='("iphone 15 pro" OR "iphone 15pro") AND ("128 gb" OR 128gb)'`, `condition_only=["good"]` (Pent brukt only: `condition="good"` would also count like-new and new phones), `seller="private"` and `limit=100` (a whole page), and reads every page up to `last_page`. It drops Max and Plus models by title, and sold ads, then works out the price spread.
 
 > Summarize ad 482706095: total monthly cost (shared costs plus loan on the collective debt), what's included, and red flags in the description.
 

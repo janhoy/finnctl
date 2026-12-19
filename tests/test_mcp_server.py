@@ -108,6 +108,7 @@ def test_literals_match_core_maps():
     assert set(get_args(server.TorgetCondition)) == set(torget.CONDITION_FILTER)
     assert set(get_args(server.TorgetSeller)) == set(torget.SELLER_FILTER)
     assert set(get_args(server.TorgetTradeType)) == set(torget.TRADE_TYPE_FILTER)
+    assert set(get_args(server.TorgetSearchTradeType)) == set(torget.SEARCH_TRADE_TYPES)
 
 
 @pytest.mark.anyio
@@ -122,11 +123,12 @@ async def test_search_torget_passes_filters_to_core(monkeypatch):
     monkeypatch.setattr(torget.TorgetClient, "search", fake_search)
     result = await _call("search_torget", {
         "query": '"iphone 15 pro" AND (128gb OR "128 gb")',
-        "condition": ["good", "like-new"], "seller": "private", "trade_type": "sale",
+        "condition": "good", "seller": "private", "trade_type": "sale",
     })
     assert not result.isError
     assert seen["query"] == '"iphone 15 pro" AND (128gb OR "128 gb")'
-    assert (seen["condition"], seen["seller"], seen["trade_type"]) == (["good", "like-new"], "private", "sale")
+    assert (seen["condition"], seen["condition_only"]) == ("good", None)
+    assert (seen["seller"], seen["trade_type"]) == ("private", "sale")
     ad = result.structuredContent["ads"][0]
     assert (ad["seller"], ad["sold"]) == ("private", False)
 
@@ -142,6 +144,25 @@ async def test_limit_covers_a_whole_finn_page():
 async def test_search_torget_rejects_unknown_condition():
     result = await _call("search_torget", {"query": "x", "condition": ["mint"]})
     assert result.isError
+
+
+@pytest.mark.anyio
+async def test_search_torget_defaults_and_exact_condition(monkeypatch):
+    seen = {}
+
+    def fake_search(self, query, **kw):
+        seen.update(kw)
+        from finnctl.client import SearchResult
+        return SearchResult(ads=[], total=0)
+
+    monkeypatch.setattr(torget.TorgetClient, "search", fake_search)
+    await _call("search_torget", {"query": "x"})
+    assert (seen["trade_type"], seen["condition"], seen["condition_only"]) == ("offered", None, None)
+    await _call("search_torget", {"query": "x", "condition_only": ["good"]})
+    assert seen["condition_only"] == ["good"]
+    schema = (await _tools())["search_torget"].inputSchema["properties"]
+    assert schema["trade_type"]["default"] == "offered"
+    assert "or better" in schema["condition"]["description"]
 
 
 # ── tool calls ────────────────────────────────────────────────────────────────
