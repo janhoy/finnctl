@@ -239,6 +239,18 @@ print(draft.edit_url, draft.violations)
 - `finn_id=` fills in an existing draft instead of creating one, for example to retry. It refuses an ad that isn't a draft.
 - `fetch_edit_config(finn, session, finn_id)` returns the edit page's whole config, including `model`, the form with every category and field.
 
+#### Title, text and price of your ads
+
+```python
+from finnctl import edit_ad
+
+with FinnClient() as finn:
+    result = edit_ad(finn, session, "123456789", price=100, title="Ny tittel", live=True)
+    result.changes   # {"price": {"from": 150, "to": 100}, "title": {"from": "…", "to": "Ny tittel"}}
+```
+
+`title`, `description` and `price` left as `None` are kept, and so is everything else in the ad. A value equal to the current one is no change, and with no changes nothing is saved. Drafts and published ads are saved as for images, below: a published ad needs `live=True`, is validated first, and the change is live at once. A price on an ad that is not for sale, or an empty title or description, raises `ValueError`.
+
 #### Images of your ads
 
 ```python

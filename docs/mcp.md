@@ -90,12 +90,13 @@ All of these are marked read-only except `cache_my_ad`, which writes to the loca
 | `push_ad` | Upload a cached ad's content back to finn.no, with an optional new price |
 | `republish_ad` | Re-list an ad so it shows up as new (see [CLI: pause and republish](cli.md#pause-and-republish)) |
 | `delete_cached_ad` | Delete an ad from the local cache |
+| `edit_my_ad` | Change the title, description and/or price of one of your Torget ads. A published ad needs `live=true`, and the change is visible at once. |
 | `edit_my_ad_images` | Add (from local files), remove and reorder the images of one of your Torget ads. A published ad needs `live=true`, and the change is visible at once. |
 | `create_draft_torget_ad` | Create a new Torget ad as an unpublished draft: title, description, category, price, condition, the category's own fields (brand, model, size, …) and images from local files |
 
 These tools, except `create_draft_torget_ad`, are marked *destructive*, so MCP clients ask you before running them. `create_draft_torget_ad` only adds a draft, but it still needs `--allow-write`. The server's instructions also tell the agent to confirm first.
 
-`push_ad`, `republish_ad` and `create_draft_torget_ad` never publish anything. `edit_my_ad_images` saves a draft without publishing it, but on a published ad it changes the live ad, and only when the agent passes `live=true`. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
+`push_ad`, `republish_ad` and `create_draft_torget_ad` never publish anything. `edit_my_ad` and `edit_my_ad_images` save a draft without publishing it, but on a published ad they change the live ad, and only when the agent passes `live=true`. They leave the ad as a draft and return an `edit_url` that you open in a browser to review and publish.
 
 Without `--allow-write`, these tools are not registered at all, so an agent cannot call them by mistake.
 
@@ -158,6 +159,10 @@ The agent calls `list_my_ad_images`, looks at the images, and calls `edit_my_ad_
 The agent checks prices with `search_torget`, looks at the photos, writes the text, and calls `create_draft_torget_ad` with `category="Mobiltelefoner"`, `condition="good"`, `attributes={"mobile_brand": "Apple", "mobile_model": "iPhone 15", "mobile_memory_size": "128 GB"}` and the image paths. You open the returned `edit_url`, choose shipping, and publish.
 
 The agent uses `list_my_ads` to find the ads, `search_torget` to check comparable prices, and then `republish_ad` or `pause_ad`. Your client asks you to approve each write call.
+
+**"Which of my ads have been out for over a week? Suggest a lower price for each, one at a time."**
+
+The agent calls `list_my_ads`, finds each ad's `published` date with `search_torget`, compares prices of similar ads, and suggests a change. When you agree, it calls `edit_my_ad` with the new `price` (and `title`, if agreed) and `live=true`, then reads the ad back with `get_listing` to check.
 
 ## Troubleshooting
 

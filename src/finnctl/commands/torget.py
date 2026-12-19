@@ -38,6 +38,7 @@ def torget_ads_list(
 
 
 _ads_app.command("create")(torget_ads.create)
+_ads_app.command("edit")(torget_ads.edit)
 _ads_app.command("images")(torget_ads.images)
 
 SORT_HELP = (

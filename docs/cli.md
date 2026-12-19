@@ -17,6 +17,7 @@ uv sync --extra cli && uv run finnctl --help
 | [`login` / `logout` / `whoami`](#login) | Manage your finn.no session |
 | [`ads …`](#your-own-ads) | List, download, pause, update and republish your own ads |
 | [`torget ads create`](#create-a-torget-ad) | Create a new Torget ad as an unpublished draft, with images |
+| [`torget ads edit`](#change-a-torget-ads-title-text-or-price) | Change the title, description or price of your Torget ads |
 | [`torget ads images`](#images-of-your-torget-ads) | List, add, remove and reorder the images of your Torget ads |
 
 ## Output formats
@@ -199,7 +200,7 @@ $EDITOR ~/.finnctl/cache/staver/ad.json   # change title, description, …
 finnctl ads put staver --price 350        # upload; optionally change the price
 ```
 
-`put` replaces the live ad's content and leaves it as a **draft**. Open the printed edit URL to review and publish.
+`put` replaces the live ad's content and leaves it as a **draft**. Open the printed edit URL to review and publish. To change a published Torget ad in place, use [`torget ads edit`](#change-a-torget-ads-title-text-or-price) instead.
 
 ### Pause and republish
 
@@ -241,6 +242,27 @@ finnctl torget ads create \
 | `--json` | | Print the result as JSON |
 
 Everything is checked, and the text saved, before any image is uploaded.
+
+### Change a Torget ad's title, text or price
+
+`torget ads edit` changes the title, description and/or price of one of your Torget ads in one save. Only the fields you give change; images, category and condition stay as they are.
+
+```sh
+finnctl torget ads edit 123456789 --price 100 --live                 # lower the price of a published ad
+finnctl torget ads edit 123456789 -t "Ny tittel" -f tekst.txt --live
+finnctl torget ads edit 123456789 --price 250                        # a draft: saved, not published
+```
+
+| Option | Short | Description |
+|---|---|---|
+| `--title` | `-t` | New title |
+| `--description` | `-d` | New description |
+| `--description-file` | `-f` | Read the new description from a file (`-` for stdin) |
+| `--price` | `-p` | New price in NOK |
+| `--live` | | Allow changing a published ad. The change is visible at once |
+| `--json` | | Output the result, with each change as from/to, as JSON |
+
+A draft (new or expired ad) is saved without publishing. A published ad is saved the way finn.no's "Lagre endringer" button does it, so the change is live at once; that needs `--live`, and finn.no validates the change first. Giving a field its current value changes nothing.
 
 ### Images of your Torget ads
 
