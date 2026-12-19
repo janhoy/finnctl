@@ -6,6 +6,7 @@ from .commands import ads as ads_cmd
 from .commands import auth as auth_cmd
 from .commands import lettings as lettings_cmd
 from .commands import listing as listing_cmd
+from .commands import mcp as mcp_cmd
 from .commands import realestate as realestate_cmd
 from .commands import torget as torget_cmd
 
@@ -30,6 +31,9 @@ app.command("whoami")(auth_cmd.whoami)
 
 # Full details of any public ad, across marketplaces: `finnctl ad <finnkode>`
 app.command("ad")(listing_cmd.ad)
+
+# The MCP server for AI agents: `finnctl mcp [--allow-write]`
+app.command("mcp")(mcp_cmd.mcp)
 
 
 def main() -> None:

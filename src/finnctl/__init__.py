@@ -24,7 +24,7 @@ Library usage::
     with FinnClient() as finn:
         ads = MyItemsClient(finn, session).fetch_all()
 
-The MCP server for AI agents lives in finnctl.mcp_server (``finnctl-mcp``).
+The MCP server for AI agents lives in finnctl.mcp_server (``finnctl mcp``).
 """
 
 from .auth import (

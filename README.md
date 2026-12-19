@@ -1,6 +1,6 @@
 # finnctl
 
-Tools for [finn.no](https://www.finn.no), Norway's largest classifieds marketplace: a Python library, a command-line tool (`finnctl`), and an MCP server (`finnctl-mcp`) that gives AI agents the same abilities.
+Tools for [finn.no](https://www.finn.no), Norway's largest classifieds marketplace: a Python library, a command-line tool (`finnctl`), and an MCP server (`finnctl mcp`) that gives AI agents the same abilities.
 
 Search Torget, homes for sale and homes for rent, read the full details of any ad, and manage your own ads.
 
@@ -8,13 +8,19 @@ Licensed under the [Apache License, Version 2.0](LICENSE.txt).
 
 ## Install
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+All you need is [uv](https://docs.astral.sh/uv/). It fetches the right Python version for you.
 
 ```sh
+# 1. Install uv (macOS and Linux)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# 1. Install uv (Windows, in PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 2. Install finnctl
 uv tool install 'finnctl[cli,mcp] @ git+https://github.com/janhoy/finnctl'
 ```
 
-This installs both commands. Use `finnctl[cli]` for the CLI alone or `finnctl[mcp]` for the MCP server alone.
+This gives you the `finnctl` command, MCP server included (`finnctl mcp`). Open a new terminal if `finnctl` isn't found.
 
 ## CLI
 
@@ -29,12 +35,12 @@ Run `finnctl --help` for all commands. To manage your own ads, log in first with
 Add it to Claude Code:
 
 ```sh
-claude mcp add finnctl -- uvx --from 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl' finnctl-mcp
+claude mcp add finnctl -- finnctl mcp
 ```
 
 Then ask, for example: *"Find 3-bedroom flats for rent in Oslo under 25 000 kr a month and summarize the best two."*
 
-The server is read-only unless you start it with `--allow-write`. See [docs/mcp.md](docs/mcp.md) for the tools, Claude Desktop setup, and login.
+The server is read-only unless you start it with `finnctl mcp --allow-write`. Tools for your own ads need `finnctl login` first. See [docs/mcp.md](docs/mcp.md) for the tools, Claude Desktop setup, and login.
 
 ## Documentation
 

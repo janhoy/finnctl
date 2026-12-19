@@ -320,3 +320,32 @@ async def test_edit_my_ad_passes_fields_and_live(monkeypatch):
     assert (seen["finn_id"], seen["price"], seen["title"], seen["live"]) == ("5", 100, None, True)
     assert result.structuredContent["changes"] == {"price": {"from": 150, "to": 100}}
     assert result.structuredContent["changed"] is True
+
+
+def test_finnctl_mcp_subcommand_runs_the_server(monkeypatch):
+    from typer import testing as typer_testing
+
+    from finnctl.main import app
+
+    calls = []
+    monkeypatch.setattr(server, "run", lambda **kw: calls.append(kw))
+    runner = typer_testing.CliRunner()
+
+    r = runner.invoke(app, ["mcp"])
+    assert r.exit_code == 0, r.output
+    assert r.output == ""  # stdout belongs to the protocol
+    r = runner.invoke(app, ["mcp", "--allow-write", "--log-level", "info"])
+    assert r.exit_code == 0, r.output
+    r = runner.invoke(app, ["mcp"], env={"FINNCTL_MCP_ALLOW_WRITE": "1"})
+    assert r.exit_code == 0, r.output
+    assert calls == [{"allow_write": False, "log_level": "WARNING"},
+                     {"allow_write": True, "log_level": "INFO"},
+                     {"allow_write": True, "log_level": "WARNING"}]
+    assert runner.invoke(app, ["mcp", "--log-level", "loud"]).exit_code != 0
+
+
+def test_finnctl_mcp_alias_runs_the_server(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "run", lambda **kw: calls.append(kw))
+    server.main(["--allow-write"])
+    assert calls == [{"allow_write": True, "log_level": "WARNING"}]
