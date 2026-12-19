@@ -610,35 +610,41 @@ def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+def run(*, allow_write: bool = False, log_level: str = "WARNING") -> None:
+    """Serve over stdio until the client disconnects. Used by `finnctl mcp`."""
+    # stdout is the protocol channel: all logging must go to stderr.
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=log_level.upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    log.info("starting finnctl MCP server (allow_write=%s)", allow_write)
+    build_server(allow_write=allow_write).run("stdio")
+
+
 def main(argv: list[str] | None = None) -> None:
+    """The `finnctl-mcp` command: the same as `finnctl mcp`, without the CLI's dependencies."""
     parser = argparse.ArgumentParser(
         prog="finnctl-mcp",
-        description="finn.no MCP server (stdio transport).",
+        description="finn.no MCP server (stdio transport). The same as `finnctl mcp`.",
     )
     parser.add_argument(
         "--allow-write",
         action="store_true",
         default=_env_flag("FINNCTL_MCP_ALLOW_WRITE"),
-        help="Expose tools that change your ads on finn.no (pause, push, republish). "
-             "Also enabled by FINNCTL_MCP_ALLOW_WRITE=1.",
+        help="Expose tools that change your ads on finn.no. Also enabled by FINNCTL_MCP_ALLOW_WRITE=1.",
     )
     parser.add_argument(
         "--log-level",
         default=os.environ.get("FINNCTL_MCP_LOG_LEVEL", "WARNING").upper(),
-        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        choices=LOG_LEVELS,
         help="Log level for stderr logging (default WARNING, or FINNCTL_MCP_LOG_LEVEL).",
     )
     args = parser.parse_args(argv)
-
-    # stdout is the protocol channel: all logging must go to stderr.
-    logging.basicConfig(
-        stream=sys.stderr,
-        level=args.log_level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    log.info("starting finnctl MCP server (allow_write=%s)", args.allow_write)
-    build_server(allow_write=args.allow_write).run("stdio")
-
+    run(allow_write=args.allow_write, log_level=args.log_level)
 
 if __name__ == "__main__":
     main()

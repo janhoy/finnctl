@@ -1,26 +1,31 @@
 # finnctl MCP server
 
-`finnctl-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server. It lets AI agents search finn.no, read ads, and manage your own ads. It uses the same [Python library](core.md) as the [CLI](cli.md).
+`finnctl mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server. It lets AI agents search finn.no, read ads, and manage your own ads. It uses the same [Python library](core.md) as the [CLI](cli.md).
 
 It runs over stdio only: your MCP client starts it as a subprocess on your machine. There is no network listener.
 
 ## Setup
 
-The server needs the `mcp` extra. Pick one way to run it:
+Install finnctl as in the [README](../README.md#install) (you only need [uv](https://docs.astral.sh/uv/)); the server is the `finnctl mcp` command. Pick one way to run it:
 
 | Source | Command |
 |--------|---------|
-| GitHub (no install) | `uvx --from 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl' finnctl-mcp` |
-| Installed tool | `uv tool install 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl'`, then `finnctl-mcp` |
-| Local checkout | `uv run --directory /path/to/finnctl --extra mcp finnctl-mcp` |
+| Installed tool | `uv tool install 'finnctl[cli,mcp] @ git+https://github.com/janhoy/finnctl'`, then `finnctl mcp` |
+| GitHub (no install) | `uvx --from 'finnctl[cli,mcp] @ git+https://github.com/janhoy/finnctl' finnctl mcp` |
+| Local checkout | `uv run --directory /path/to/finnctl --extra cli --extra mcp finnctl mcp` |
+
+`finnctl-mcp` is the same server as a command of its own. It needs only the `mcp` extra, without the CLI's dependencies, but then you can't run `finnctl login`.
 
 ### Claude Code
 
 ```sh
-claude mcp add finnctl -- uvx --from 'finnctl[mcp] @ git+https://github.com/janhoy/finnctl' finnctl-mcp
+claude mcp add finnctl -- finnctl mcp
 
-# from a checkout, with write tools enabled:
-claude mcp add finnctl -- uv run --directory /path/to/finnctl --extra mcp finnctl-mcp --allow-write
+# with write tools enabled:
+claude mcp add finnctl -- finnctl mcp --allow-write
+
+# from a checkout:
+claude mcp add finnctl -- uv run --directory /path/to/finnctl --extra cli --extra mcp finnctl mcp --allow-write
 ```
 
 Add `--scope user` to make it available in every project. Check with `claude mcp list`, or `/mcp` inside a session.
@@ -33,14 +38,14 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config
 {
   "mcpServers": {
     "finnctl": {
-      "command": "uvx",
-      "args": ["--from", "finnctl[mcp] @ git+https://github.com/janhoy/finnctl", "finnctl-mcp"]
+      "command": "finnctl",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-If Claude Desktop can't find `uvx`, use its full path (`which uvx`).
+Claude Desktop doesn't see your terminal's `PATH`, so it may not find `finnctl`. Then use its full path: run `which finnctl` (macOS/Linux) or `where finnctl` (Windows); with uv it is usually `~/.local/bin/finnctl`.
 
 ### Other clients
 
@@ -51,7 +56,7 @@ Any MCP client that can launch a stdio server works. Give it the command and arg
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) lets you browse the tools, see their schemas, and call them by hand:
 
 ```sh
-npx @modelcontextprotocol/inspector uv run --directory /path/to/finnctl --extra mcp finnctl-mcp
+npx @modelcontextprotocol/inspector finnctl mcp
 ```
 
 ## Options

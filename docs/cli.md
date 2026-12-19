@@ -1,11 +1,9 @@
 # finnctl CLI
 
-The `finnctl` command wraps the [finnctl Python library](core.md). Install it with the `cli` extra:
+The `finnctl` command wraps the [finnctl Python library](core.md). Install it as in the [README](../README.md#install), or from a checkout:
 
 ```sh
-uv tool install 'finnctl[cli] @ git+https://github.com/janhoy/finnctl'
-# or, from a checkout:
-uv sync --extra cli && uv run finnctl --help
+uv sync --extra cli --extra mcp && uv run finnctl --help
 ```
 
 | Command | What it does |
@@ -18,6 +16,7 @@ uv sync --extra cli && uv run finnctl --help
 | [`ads …`](#your-own-ads) | List, download, pause, update and republish your own ads |
 | [`torget ads create`](#create-a-torget-ad) | Create a new Torget ad as an unpublished draft, with images |
 | [`torget ads edit`](#change-a-torget-ads-title-text-or-price) | Change the title, description or price of your Torget ads |
+| [`mcp`](mcp.md) | Run the MCP server for AI agents (`--allow-write` to allow changes) |
 | [`torget ads images`](#images-of-your-torget-ads) | List, add, remove and reorder the images of your Torget ads |
 
 ## Output formats

@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────┐  ┌──────────────────┐
-│ finnctl CLI  │  │ finnctl-mcp      │   adapters: argument parsing, output, errors
+│ finnctl CLI  │  │ finnctl mcp      │   adapters: argument parsing, output, errors
 │ (typer/rich) │  │ (MCP SDK, stdio) │
 └──────┬───────┘  └────────┬─────────┘
        └─────────┬─────────┘
